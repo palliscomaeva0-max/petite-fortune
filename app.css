@@ -437,3 +437,27 @@ body.photo #app, body.photo .feuille-in { max-width:390px; margin-left:0; margin
 body.photo .tabs, body.photo .feuille, body.photo .ouverture, body.photo .dialogue, body.photo .faux-statut { right:auto; width:390px; margin:0; }
 body.photo .message, body.photo .faux-home { left:195px; }
 .bug { position:fixed; top:60px; left:10px; right:10px; z-index:999; background:#C00000; color:#FFFFFF; font:12px monospace; padding:8px; }
+
+/* ---------- Aperçu « plus simple et plus lisible » (avis de Dario, 22/12/2026) ----------
+   Apple (Typography) : 17 pt pour le texte courant, 11 pt au minimum, plus grand avec une police fine.
+   Polices INCHANGÉES (règle de Maëva) : seules les tailles montent. Boutons toujours fins, un peu plus hauts. */
+.marque { font-size:12px; }
+.label { font-size:12.5px; }
+.entete { font-size:12px; }
+.btn { height:34px; font-size:11.5px; letter-spacing:.14em; padding:0 15px 0 calc(15px + .14em); }
+.tab { font-size:12px; letter-spacing:.1em; padding-left:.1em; }
+.envie .section .choisir { font-size:11.5px; }
+.phrase .k, .phrase .auteur { font-size:11.5px; }
+.regle-3 .k, .regle .k, .obj-l .etat, .col .m, .legende, .etiquette, .total-mr, .etapes, .message .annuler { font-size:11.5px; }
+.mois-petit, .total-l .k, .vue, .champ .k, .commencer, .mm .nom i { font-size:12.5px; }
+.petit, .petit .depasse b { font-size:14px; }
+.note, .lien { font-size:14.5px; }
+.sous, .devise { font-size:15.5px; }
+.op .n, .cat, .pas .n, .obj-l .n, .m3 .nom, .mm .nom { font-size:17px; }
+.vide, .sugg .texte, .intro { font-size:16px; }
+.message, .erreur { font-size:14.5px; }
+.op.vers { cursor:pointer; }
+.op.vers .fleche { font-style:normal; margin-left:8px; color:var(--bx); }
+.retour { display:block; margin:4px 0 -8px; padding:8px 0; font-size:12px; letter-spacing:.14em; color:var(--bx); background:none; border:0; }.retour { margin:4px 32px -8px; }
+.filtres .btn { padding:0 10px 0 calc(10px + .1em); letter-spacing:.1em; }
+.total-l .k { font-size:12px; letter-spacing:.12em; }

@@ -16,7 +16,9 @@
   const SOURCES = [{ v: 'salaire', n: 'Salaire' }, { v: 'prime', n: 'Prime' }, { v: 'remboursement', n: 'Remboursement' }, { v: 'autre', n: 'Autre' }];
   const CATS_DEPART = ['Maison', 'Courses', 'Beauté & soins', 'Cafés & sorties', 'Shopping', 'Cadeaux'];
   /* « Prévoir » devient une rubrique à part, juste après le Budget (Maëva, 22/12/2026 : « une rubrique prévisionnel ») */
-  const ONGLETS = [['accueil', 'ACCUEIL'], ['budget', 'BUDGET'], ['prevoir', 'PRÉVOIR'], ['epargne', 'ÉPARGNE'], ['carnet', 'CARNET'], ['plan', 'PLAN'], ['bilan', 'BILAN']];
+  /* Aperçu « plus simple » (avis de Dario, 22/12/2026) : 5 onglets ; le carnet s'ouvre depuis Budget, le plan depuis Épargne */
+  const ONGLETS = [['accueil', 'ACCUEIL'], ['budget', 'BUDGET'], ['prevoir', 'PRÉVOIR'], ['epargne', 'ÉPARGNE'], ['bilan', 'BILAN']];
+  const PARENT = { carnet: 'budget', plan: 'epargne' };
 
   /* Les phrases d'inspiration (documents/Projets/Petite Fortune - phrases d'inspiration). Une par jour, dans l'ordre. */
   const PHRASES = [
@@ -371,8 +373,11 @@
     montrerOnglets(true);
     const f = { accueil: pageAccueil, budget: pageBudget, prevoir: pagePrevoir, epargne: pageEpargne, carnet: pageCarnet, plan: pagePlan, bilan: pageBilan }[V.onglet] || pageAccueil;
     $('#app').innerHTML = f();
-    $('#onglets').innerHTML = ONGLETS.map(([k, n]) => `<button class="tab${V.onglet === k ? ' actif' : ''}" data-a="onglet" data-v="${k}">${n}</button>`).join('');
+    const actif = PARENT[V.onglet] || V.onglet;
+    $('#onglets').innerHTML = ONGLETS.map(([k, n]) => `<button class="tab${actif === k ? ' actif' : ''}" data-a="onglet" data-v="${k}">${n}</button>`).join('');
   }
+  const retour = (k, n) => `<button class="retour" data-a="onglet" data-v="${k}">‹ ${n}</button>`;
+  const ligneVers = (a, v, n, sous, droite) => `<div class="op vers" data-a="${a}"${v ? ` data-v="${v}"` : ''}><div><div class="n">${esc(n)}</div>${sous ? `<div class="petit">${esc(sous)}</div>` : ''}</div><span class="chiffre bx">${droite || ''}<i class="fleche">›</i></span></div>`;
   function montrerOnglets(oui) { $('#onglets').hidden = !oui; document.body.classList.toggle('sans-onglets', !oui); }
 
   function pageAccueil() {
@@ -467,6 +472,7 @@
       <div class="boutons"><button class="btn" data-a="categorie-nouvelle">+ CATÉGORIE</button><button class="btn" data-a="ajuster">AJUSTER</button></div>
       ${prevues.length ? `<div class="liste revenus"><div class="entete"><span>PRÉVU ${courant ? 'CE MOIS-CI' : 'CE MOIS-LÀ'}</span><span></span></div>${prevues.map(x => `<div class="op" data-a="prevue" data-id="${x.id}"><div><div class="n">${esc(x.nom)}</div><div class="petit">noté dans tes prévisions</div></div><span class="chiffre">${esc(eur(x.montant))}</span></div>`).join('')}</div>` : ''}
       ${b.revenus ? `<div class="liste revenus"><div class="op" data-a="voir-revenus"><div><div class="n">Revenus du mois</div><div class="petit">touche pour les voir</div></div><span class="chiffre plus fort">+${NBSP}${esc(eur(b.revenus, true))}</span></div></div>` : ''}
+      <div class="liste revenus">${ligneVers('onglet', 'carnet', 'Mon carnet', 'chaque dépense et chaque revenu du mois')}</div>
     </section>`;
   }
 
@@ -588,7 +594,10 @@
         <div class="boutons rev-ajout"><button class="btn" data-a="ep-prevu" data-v="nouveau">+ ÉPARGNE PRÉVUE</button></div>`;
     /* Chaque catégorie, avec son budget pour CE mois-là : un toucher le change pour ce mois seulement */
     const sousCat = x => x.charges > x.b ? 'tes charges de cette catégorie'
-      : x.perso ? `changé pour ${nm} · d'habitude ${eur(x.c.budget || 0)}` : x.b ? 'comme chaque mois' : 'pas de budget · touche pour en prévoir un';
+      : x.perso ? `changé pour ${nm} · d'habitude ${eur(x.c.budget || 0)}` : x.b ? '' : 'pas de budget · touche pour en prévoir un';
+    /* Aperçu plus simple : la liste des catégories est repliée en 1 ligne (le total, et ce qui change ce mois-là) ; un toucher la déplie */
+    const changes = p.cats.filter(x => x.perso).map(x => x.c.nom);
+    const resumeCats = changes.length ? `${changes.join(', ')} changé pour ${nm}` : `${p.cats.length} catégorie${p.cats.length > 1 ? 's' : ''}, comme chaque mois`;
     const budget = p.cats.map(x => lp(x.c.nom, esc(eur(x.prevu)), sousCat(x), ` data-a="budget-mois" data-id="${x.c.id}"`)).join('')
       + p.libres.map(c => lp(c.nom, esc(eur(c.montant)), 'charge', ` data-a="prelevement" data-id="${c.id}"`)).join('');
     const enPlus = p.enPlus.map(x => lp(x.nom, esc(eur(x.montant)), 'en plus ce mois-là', ` data-a="prevue" data-id="${x.id}"`)).join('');
@@ -619,14 +628,14 @@
         ${haut}
         ${blocEp}
         <div class="entete suite"><span>MON BUDGET</span><span>${esc(eur(p.budget))}</span></div>
-        ${budget || '<p class="vide">Aucune catégorie pour l\'instant.</p>'}
+        ${!budget ? '<p class="vide">Aucune catégorie pour l\'instant.</p>' : V.catsOuvertes ? budget + ligneVers('voir-cats', '', 'Replier mes catégories', '', '') : ligneVers('voir-cats', '', 'Mes catégories', resumeCats, '')}
         <div class="entete suite"><span>EN PLUS CE MOIS-LÀ</span><span>${p.extra ? esc(eur(p.extra)) : ''}</span></div>
         ${enPlus || '<p class="vide">Un anniversaire, les soldes, un voyage : note ce qui arrive.</p>'}
       </div>
-      ${p.cats.length ? `<p class="note toucher">${esc('Touche une catégorie pour changer son budget de ' + nm + ' seulement.')}</p>` : ''}
+      ${p.cats.length && V.catsOuvertes ? `<p class="note toucher">${esc('Touche une catégorie pour changer son budget de ' + nm + ' seulement.')}</p>` : ''}
       <div class="boutons"><button class="btn plein" data-a="prevue-nouvelle">+ DÉPENSE PRÉVUE</button></div>
-      <div class="section"><div class="script">Ma suggestion</div></div>
-      <div class="liste">${suggestionPrevu(p, E)}</div>
+      <div class="liste">${p.revenus ? ligneVers('voir-sugg', '', 'Ma suggestion', V.sugg ? 'touche pour replier' : '20 % de tes revenus prévus', esc(eur(auEuro(p.revenus * 0.2))) + ' ') : ''}</div>
+      ${V.sugg ? `<div class="liste">${suggestionPrevu(p, E)}</div>` : ''}
       <div class="liste pret">${pret}</div>
       <div class="section"><div class="script">Mes prochains mois</div></div>
       <div class="liste"><div class="entete quatre"><span>MOIS</span><span>DÉPENSES</span><span>ÉPARGNE</span><span>IL RESTE</span></div>${lignes}</div>
@@ -769,11 +778,10 @@
         <div class="sous">${esc(sousT)}</div>
         <div class="boutons" style="margin-top:16px"><button class="btn plein" data-a="verser">+ ÉPARGNE</button></div></div></div>
       <div class="section"><div class="script">Mon grand objectif</div></div>
-      <div class="liste">${grandObj}</div>
+      <div class="liste">${grandObj}${ligneVers('onglet', 'plan', 'Mon plan', 'mes prochains pas et mes règles d\'or')}</div>
       <div class="section"><div class="script">Mon objectif d'épargne</div></div>
-      <div class="liste">${objectif}</div>
-      <div class="section"><div class="script">Ma suggestion</div></div>
-      <div class="liste">${blocSuggestion()}</div>
+      <div class="liste">${objectif}${(() => { const g = suggestion(); return g ? ligneVers('voir-sugg', '', 'Ma suggestion', V.sugg ? 'touche pour replier' : '20 % de tes revenus', esc(eur(g.vingt)) + ' ') : ''; })()}</div>
+      ${V.sugg ? `<div class="liste">${blocSuggestion()}</div>` : ''}
       <div class="section"><div class="script">Mes envies</div></div>
       <div class="liste">${items || '<p class="vide">Un voyage, un parfum, un manteau : note ce qui te fait rêver.</p>'}</div>
       <div class="boutons"><button class="btn" data-a="envie-nouvelle">+ ENVIE</button></div>
@@ -819,6 +827,7 @@
     const filtres = [['tout', 'TOUT'], ['depenses', 'DÉPENSES'], ['revenus', 'REVENUS'], ['epargne', 'ÉPARGNE']]
       .map(([k, n]) => `<button class="btn${V.filtre === k ? '' : ' gris'}" data-a="filtre" data-v="${k}">${n}</button>`).join('');
     return `<section class="page carnet">
+      ${retour('budget', 'MON BUDGET')}
       <div class="tete"><div class="script">Mon carnet</div></div>
       <div class="mois-petit"><button data-a="mois" data-v="-1" aria-label="Mois précédent">‹</button><span>${esc(moisTitre(mo).toUpperCase())}</span><button class="${courant ? 'off' : ''}" data-a="mois" data-v="1" aria-label="Mois suivant">›</button></div>
       <div class="boutons filtres">${filtres}</div>
@@ -844,6 +853,7 @@
         <div class="txt" data-a="pas" data-id="${x.id}"><div class="n">${esc(x.texte)}</div>${x.quand ? `<div class="petit">${esc(x.quand)}</div>` : ''}</div></div>`).join('');
     const regles = S.regles.map(r => `<div class="regle" data-a="regle" data-id="${r.id}"><span class="k">SI</span><span class="v">${esc(ponct(r.si, ','))}</span><span class="k">ALORS</span><span class="v">${esc(ponct(r.alors, '.'))}</span></div>`).join('');
     return `<section class="page plan">
+      ${retour('epargne', 'MON ÉPARGNE')}
       <div class="tete"><div class="script">Mon plan</div></div>
       <div class="devise">Un rêve devient un plan dès qu'il a une date.</div>
       ${carte}
@@ -1873,6 +1883,8 @@
       case 'voir-revenus': V.onglet = 'carnet'; V.filtre = 'revenus'; V.prevoir = null; window.scrollTo(0, 0); rendre(); break;
       case 'suggestion-ok': S.epargneVisee = Number(v) || null; sauver(); rendre(); message("C'est ton objectif d'épargne."); break;
       case 'filtre': V.filtre = v; rendre(); break;
+      case 'voir-sugg': V.sugg = !V.sugg; rendre(); break;
+      case 'voir-cats': V.catsOuvertes = !V.catsOuvertes; rendre(); break;
       case 'vue': V.vue = v; window.scrollTo(0, 0); rendre(); break;
       case 'annee': { const y = V.annee + Number(v); if (y >= Number(premierMois().slice(0, 4)) && y <= Number(auj().slice(0, 4))) { V.annee = y; rendre(); } break; }
       case 'voir-mois': V.vue = 'mois'; V.mois = v; window.scrollTo(0, 0); rendre(); break;
@@ -1998,7 +2010,7 @@
       if (e === 'depart3') { Object.assign(MR.prels[0], { nom: 'Forfait téléphone', montant: '15', jour: '24' }); rendreMR(); }
       return;
     }
-    if (ONGLETS.some(o => o[0] === e)) { V.onglet = e; rendre(); return; }
+    if (ONGLETS.some(o => o[0] === e) || PARENT[e]) { V.onglet = e; rendre(); return; }
     rendre();
     if (e === 'depense') {
       feuilleMontant('depense'); FS.txt = '12,00'; FS.choix = (S.categories[2] || {}).id || null;

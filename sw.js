@@ -1,7 +1,7 @@
 /* Petite Fortune : fonctionnement sans internet.
    Les fichiers de l'appli sont gardés sur le téléphone ; les polices de Google le sont à la première ouverture.
    Changer VERSION à chaque mise en ligne : le téléphone prend alors la nouvelle version à l'ouverture suivante. */
-const VERSION = 'pf-2026-12-22-9';
+const VERSION = 'pf-2026-12-22-10';
 const POLICES = 'pf-polices';
 const FICHIERS = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest',
   'icones/apple-touch-icon.png', 'icones/icone-192.png', 'icones/icone-512.png'];
