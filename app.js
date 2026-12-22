@@ -9,7 +9,7 @@
   const P = new URLSearchParams(location.search);
   const PHOTO = P.has('photo');
   const DEMO = P.has('demo') ? (P.get('demo') || 'maquettes') : null;
-  const VERSION = '1.7 du 22/12/2026';
+  const VERSION = '1.8 du 22/12/2026';
 
   const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
   const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
@@ -471,15 +471,18 @@
   }
 
   /* ---------- Mon prévisionnel : une rubrique à part (Maëva, 22/12/2026 : « pour faire des prévisions pour le mois d'après à chaque fois ») ----------
-     Mois à venir (12 au plus) : revenus prévus et épargne prévue (notés par elle ; sinon ceux du mois d'avant), le budget de chaque catégorie
+     Mois à venir (12 au plus) : revenus prévus (notés par elle ; sinon ceux du mois d'avant) et épargne prévue (la sienne pour chaque mois ;
+     sinon l'objectif d'épargne), le budget de chaque catégorie
      POUR CE MOIS-LÀ (changé ou non), les charges sans catégorie et les dépenses prévues en plus. Il te restera = revenus prévus - tout ça - épargne prévue.
      « C'est prêt » valide le mois (pret = date) et fige les revenus et l'épargne prévus, pour comparer ensuite.
      Mois en cours et mois passés : prévu ou réel, si un prévisionnel a été fait. L'appli ne calcule jamais l'épargne à sa place. */
   function prevuRef(mo, k) {
     const cur = moisDe(auj()), futur = rang(mo) > rang(cur);
     let m = mo, n = 0;
-    /* Un mois à venir reprend le dernier montant noté pour un mois à venir avant lui ; un mois en cours ou passé, seulement le sien */
-    do { const p = S.prevus[m]; if (p && p[k] != null) return { montant: p[k], de: m }; m = decale(m, -1); n++; } while (futur && rang(m) > rang(cur) && n < 30);
+    /* Revenus : un mois à venir reprend le dernier montant noté pour un mois à venir avant lui ; un mois en cours ou passé, seulement le sien.
+       Épargne (Maëva, 22/12/2026 à 21 h 24 : « si je mets 4 500 en janvier, en février je veux pouvoir mettre un autre montant ») :
+       chaque mois a la sienne, jamais reprise du mois d'avant ; un mois vide part de l'objectif d'épargne de chaque mois. */
+    do { const p = S.prevus[m]; if (p && p[k] != null) return { montant: p[k], de: m }; m = decale(m, -1); n++; } while (futur && k !== 'epargne' && rang(m) > rang(cur) && n < 30);
     if (k === 'epargne') return S.epargneVisee ? { montant: S.epargneVisee, visee: true } : { montant: 0 };
     m = futur ? cur : decale(mo, -1);
     for (let i = 0; i < 12; i++) { const r = totauxMois(m).revenus; if (r) return { montant: r, de: m, reel: true }; m = decale(m, -1); }
@@ -510,8 +513,8 @@
     return q;
   }
   const totalRevs = q => { q.revenus = q.revs.reduce((t, x) => t + x.montant, 0); };
-  /* Plusieurs épargnes prévues par mois (Maëva, 22/12/2026 : « un endroit où mettre une épargne prévisionnelle ») : même règle que les revenus.
-     Mois noté : ses lignes ; repris d'un mois à venir noté : ses lignes ; sinon l'objectif d'épargne de chaque mois, en 1 ligne « Épargne du mois ». */
+  /* Plusieurs épargnes prévues par mois (Maëva, 22/12/2026 : « un endroit où mettre une épargne prévisionnelle »).
+     Mois noté : ses lignes ; sinon l'objectif d'épargne de chaque mois, en 1 ligne « Épargne du mois ». Jamais les lignes d'un autre mois (1.8). */
   function lignesEp(mo) {
     const r = prevuRef(mo, 'epargne');
     let lignes = [];
@@ -1481,7 +1484,8 @@
     }
     feuilleForm({
       titre: rev ? 'Revenus prévus' : 'Épargne prévue',
-      intro: rang(mo) > rang(moisDe(auj())) ? `Pour ${nomMois(mo)} ${mo.slice(0, 4)}. Les mois suivants reprennent ce montant, sauf si tu en notes un autre.`
+      intro: rang(mo) > rang(moisDe(auj())) ? (rev ? `Pour ${nomMois(mo)} ${mo.slice(0, 4)}. Les mois suivants reprennent ce montant, sauf si tu en notes un autre.`
+          : `Pour ${nomMois(mo)} ${mo.slice(0, 4)} seulement. Laisse vide pour reprendre ton objectif de chaque mois.`)
         : `Prévu pour ${nomMois(mo)}. Laisse vide pour reprendre ton objectif de chaque mois.`,
       champs: [{ k: 'm', label: rev ? 'REVENUS PRÉVUS' : 'ÉPARGNE PRÉVUE', type: 'montant', valeur: p[k] != null ? p[k] : (r.montant || null), placeholder: '0 €' }],
       ok: v => {
@@ -1533,9 +1537,12 @@
     if (options.length) champs.push({ k: 'pour', label: 'POUR, SI TU VEUX', type: 'choix', valeur: x && x.pour && nomPour(x.pour) ? x.pour : null, options });
     champs.push({ k: 'nom', label: "C'EST QUOI", type: 'texte', valeur: x ? x.nom : '', placeholder: 'De côté', max: 32 },
       { k: 'montant', label: 'MONTANT', type: 'montant', valeur: x ? x.montant : null, placeholder: '0 €' });
+    /* 1.8 : un mois encore vide montre seulement l'objectif d'épargne ; la 1re ligne notée le remplace pour ce mois (elle ne s'y ajoute pas) */
+    const vide = (S.prevus[mo] || {}).epargne == null, remplace = !x && vide && L.visee && L.lignes.length;
     feuilleForm({
       titre: x ? 'Épargne prévue' : 'Nouvelle épargne',
-      intro: `Pour ${nm} ${mo.slice(0, 4)}. Les mois suivants reprennent ton épargne prévue, sauf si tu la changes.`,
+      intro: remplace ? `Pour ${nm} ${mo.slice(0, 4)} seulement. Elle remplace ton objectif d'épargne (${eur(L.montant)}) pour ce mois-là.`
+        : `Pour ${nm} ${mo.slice(0, 4)} seulement. Chaque mois a sa propre épargne prévue.`,
       champs,
       ok: v => {
         const c = centimes(v.montant);
@@ -1544,7 +1551,8 @@
         const pour = v.pour || null, auto = ['Épargne du mois', x ? nomPour(x.pour) : ''];
         /* Choisir « pour » nomme la ligne, sauf si elle porte déjà un nom à elle */
         const nom = pour && (!v.nom || auto.includes(v.nom)) ? nomPour(pour) : (v.nom || 'Épargne');
-        const q = epsDuMois(mo);
+        const q = remplace ? (S.prevus[mo] || (S.prevus[mo] = {})) : epsDuMois(mo);
+        if (remplace) q.eps = [];
         if (x) Object.assign(q.eps[i], { nom, montant: c, pour }); else q.eps.push({ id: nouvelId(), nom, montant: c, pour });
         totalEps(q); sauver();
       },
