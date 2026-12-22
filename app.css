@@ -145,6 +145,9 @@ body.sans-onglets .page { min-height:calc(100dvh - var(--haut) - var(--bas)); }
 .jour { margin-top:26px; }
 .jour:first-child { margin-top:0; }
 .jour .entete span:last-child { letter-spacing:.08em; }
+/* Montants du carnet en gras, signe − devant les dépenses (Maëva, 22/12/2026) */
+.carnet .op .chiffre { font-weight:700; }
+.carnet .op .chiffre .signe { font-family:'Jost', sans-serif; font-weight:400; margin-right:5px; }
 
 /* Plan */
 .plan .devise { margin-top:4px; }
@@ -211,6 +214,16 @@ body.sans-onglets .page { min-height:calc(100dvh - var(--haut) - var(--bas)); }
 .gobj { padding:14px 0 12px; border-bottom:1px solid var(--hair); }
 .gobj .proj { margin-top:10px; font-family:'Bodoni Moda', serif; font-style:italic; font-size:13.5px; line-height:1.45; font-variation-settings:'opsz' 14; color:var(--ink); }
 .droite { display:flex; align-items:baseline; gap:10px; }
+/* Semaine : ce que je dépense chaque semaine, le point du dimanche */
+.graphe.sept { grid-template-columns:repeat(7, 1fr); height:78px; margin-top:22px; }
+.graphe.sept .barres i, .graphe.semaines .barres i { width:10px; }
+.col.futur .m { color:var(--pale); }
+.graphe.semaines { margin-top:16px; height:90px; }
+.graphe.semaines + .note { margin-top:30px; }
+.bilan .graphe.sept + .liste.chiffres { margin-top:30px; }
+.boutons.oubli { margin-top:16px; }
+/* Accueil : le rappel du dimanche, à la place de la devise */
+.devise.rappel { display:table; margin-left:auto; margin-right:auto; color:var(--bx); padding:1px 0 3px; border-bottom:1px solid rgba(176,141,87,.7); }
 .droite .chiffre { font-size:16px; }
 
 /* Feuilles (saisies, réglages, À venir) */
@@ -257,6 +270,20 @@ body.photo .feuille { transition:none; }
 .clavier button { text-align:center; font-family:'Bodoni Moda', serif; font-size:27px; font-variation-settings:'opsz' 14; font-weight:500; line-height:44px; height:44px; color:var(--ink); }
 .clavier button.eff { display:flex; align-items:center; justify-content:center; }
 .clavier button:active { color:var(--bx); }
+/* + Dépense : mes charges, déduites d'un toucher (22/12/2026) */
+.saisie .charges { margin-top:12px; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; padding:2px 0 4px; }
+.saisie .charges::-webkit-scrollbar { display:none; }
+.charges .rang { display:flex; gap:8px; width:max-content; margin:0 auto; padding:0 30px; }
+.charges .btn { flex:none; }
+.charges .btn b { margin-left:9px; font-family:'Bodoni Moda', serif; font-size:12px; letter-spacing:0; font-weight:500; font-variation-settings:'opsz' 11; }
+.saisie.avec-charges .etiquette { margin-top:22px; }
+.saisie.avec-charges .champ { margin-top:16px; }
+.saisie.avec-charges .valider { margin-top:20px; }
+.saisie.avec-charges .clavier { padding-top:12px; row-gap:6px; }
+#m-prevu { color:var(--or); }
+/* À venir : le rond d'une charge */
+.op.charge { justify-content:flex-start; gap:14px; }
+.op.charge .txt { flex:1; min-width:0; }
 
 /* Mise en route */
 .depart .marque { margin-top:24px; }
@@ -305,6 +332,9 @@ body.photo .feuille { transition:none; }
            transition:opacity .25s, transform .25s; pointer-events:none; background:var(--bx); color:#FFFFFF; font-size:12px; letter-spacing:.02em;
            padding:9px 18px; border-radius:999px; max-width:86%; text-align:center; }
 .message.vu { opacity:1; transform:translate(-50%, 0); }
+.message.action { display:flex; align-items:center; gap:12px; border-radius:20px; padding:8px 8px 8px 18px; text-align:left; }
+.message.action.vu { pointer-events:auto; }
+.message .annuler { flex:none; font-size:8.5px; letter-spacing:.2em; font-weight:500; color:#FFFFFF; padding:7px 6px 7px 12px; border-left:1px solid rgba(255,255,255,.4); }
 @keyframes secoue { 0%, 100% { transform:translateX(0); } 25% { transform:translateX(-6px); } 75% { transform:translateX(6px); } }
 .secoue { animation:secoue .28s 2; color:var(--bx) !important; }
 

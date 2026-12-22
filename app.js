@@ -9,7 +9,7 @@
   const P = new URLSearchParams(location.search);
   const PHOTO = P.has('photo');
   const DEMO = P.has('demo') ? (P.get('demo') || 'maquettes') : null;
-  const VERSION = '1.1 du 22/12/2026';
+  const VERSION = '1.2 du 22/12/2026';
 
   const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
   const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
@@ -71,6 +71,9 @@
   const typo = s => String(s).replace(/ ([:;!?])/g, NBSP + '$1');
   const ponct = (s, f) => { s = String(s || '').trim(); return /[.,;:!?…]$/.test(s) ? s : s + f; };
   const nouvelId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  /* Un nom sans majuscules ni accents, pour reconnaître « Vandenborre » comme « vandenborre » */
+  const simple = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const parDate = (x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0);
 
   /* Montants */
   function euros(c, toujours) {
@@ -94,7 +97,7 @@
 
   /* ---------- Données ---------- */
   function vide() {
-    return { v: 1, pret: false, prenom: '', depuis: null, categories: [], operations: [], prelevements: [], payes: {}, envies: [], objectif: null, pas: [], regles: [], epargneVisee: null };
+    return { v: 1, pret: false, prenom: '', depuis: null, categories: [], operations: [], prelevements: [], payes: {}, envies: [], objectif: null, pas: [], regles: [], epargneVisee: null, points: {} };
   }
   function suggestionsPlan(s) {
     s.pas = [
@@ -176,7 +179,7 @@
   }
 
   let S = charger();
-  const V = { onglet: 'accueil', mois: moisDe(auj()), filtre: 'tout', vue: 'mois', annee: Number(auj().slice(0, 4)) };
+  const V = { onglet: 'accueil', mois: moisDe(auj()), filtre: 'tout', vue: 'mois', annee: Number(auj().slice(0, 4)), semaine: null };
   let FS = null;   // la feuille ouverte
   let MR = null;   // la mise en route
   let DLG = null;  // l'action du dialogue
@@ -209,9 +212,45 @@
   function aVenir(mo) {
     const a = auj();
     if (mo !== moisDe(a)) return [];
+    const payes = S.payes[mo] || [];
     return S.prelevements.map(p => ({ p, date: datePrel(p, mo) }))
-      .filter(x => x.date > a && x.date >= x.p.depuis)
-      .sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
+      .filter(x => x.date > a && x.date >= x.p.depuis && !payes.includes(x.p.id))
+      .sort(parDate);
+  }
+
+  /* Mes charges (demande de Maëva, 22/12/2026) : une charge se déduit d'un toucher, avant son jour, et jamais deux fois le même mois.
+     S.payes[mois] = les charges déjà déduites ce mois-là. Une dépense déduite à la main porte prel (sa charge) et main: true. */
+  function chargesAPayer() {
+    const mo = moisDe(auj()), payes = S.payes[mo] || [];
+    return S.prelevements.filter(p => !payes.includes(p.id)).map(p => ({ p, date: datePrel(p, mo) })).sort(parDate);
+  }
+  const dueAuto = (p, mo) => { const dt = datePrel(p, mo); return dt <= auj() && dt >= p.depuis; };
+  const reservee = (p, mo) => { const dt = datePrel(p, mo); return mo === moisDe(auj()) && dt > auj() && dt >= p.depuis; };
+  function marquer(pid, mo, oui) {
+    const l = S.payes[mo] || (S.payes[mo] = []);
+    if (oui) { if (!l.includes(pid)) l.push(pid); } else S.payes[mo] = l.filter(x => x !== pid);
+  }
+  function payerCharge(id) {
+    const p = S.prelevements.find(x => x.id === id), a = auj(), mo = moisDe(a);
+    if (!p || (S.payes[mo] || []).includes(p.id)) return null;
+    const reserve = reservee(p, mo);
+    const op = { id: nouvelId(), cree: Date.now(), type: 'depense', montant: p.montant, cat: p.cat, note: p.nom, date: a, prel: p.id, main: true };
+    S.operations.push(op); marquer(p.id, mo, true); sauver();
+    return { p, op, reserve };
+  }
+  function annulerCharge(op) {
+    S.operations = S.operations.filter(x => x !== op);
+    const p = S.prelevements.find(x => x.id === op.prel), mo = moisDe(op.date);
+    if (p && !dueAuto(p, mo)) marquer(op.prel, mo, false);
+    sauver();
+  }
+  function messageCharge(r) {
+    const b = bilan(moisDe(auj())), m = r.op.montant;
+    let t = `${r.p.nom} : ${eur(m)} déduits`;
+    if (r.reserve && m === r.p.montant) t += ', déjà réservés dans ton reste.';
+    else if (moisDe(r.op.date) === moisDe(auj()) && b.revenus) t += b.libre >= 0 ? `. Il te reste ${eur(b.libre)}.` : `. Tu dépasses de ${eur(-b.libre)}.`;
+    else t += '.';
+    message(t, () => { annulerCharge(r.op); rendre(); if (FS && FS.genre === 'avenir') feuilleAVenir(); message("C'est annulé."); });
   }
   function bilan(mo) {
     const budget = S.categories.reduce((t, c) => t + (c.budget || 0), 0);
@@ -234,8 +273,13 @@
       const b = c.budget || 0;
       return { c, depense: d, venir: v, reste: b - d - v, part: b ? (d + v) / b : (d + v > 0 ? 1 : 0) };
     });
-    const autres = somme(dep.filter(o => !catDe(o.cat))) + venir.filter(x => !catDe(x.p.cat)).reduce((t, x) => t + x.p.montant, 0);
-    return { budget, depense, totalVenir, venir, revenus, envies, reste, libre, jours, parJour, cats, autres };
+    /* Les dépenses sans catégorie gardent leur titre (Maëva, 22/12/2026 : « Disney » plutôt que « Autres ») */
+    const g = {};
+    const ajoute = (nom, k, d, v) => { nom = String(nom || '').trim() || 'Autres'; const c = simple(nom) || 'autres'; const x = g[c] || (g[c] = { nom, dep: 0, venir: 0 }); x.dep += d; x.venir += v; };
+    dep.filter(o => !catDe(o.cat)).forEach(o => ajoute(o.note, 0, o.montant, 0));
+    venir.filter(x => !catDe(x.p.cat)).forEach(x => ajoute(x.p.nom, 0, 0, x.p.montant));
+    const libres = Object.values(g).sort((x, y) => (y.dep + y.venir) - (x.dep + x.venir));
+    return { budget, depense, totalVenir, venir, revenus, envies, reste, libre, jours, parJour, cats, libres };
   }
   const pct = e => (e.cible > 0 ? Math.min(1, e.verse / e.cible) : 0);
   const pctTxt = p => Math.round(p * 100) + NBSP + '%';
@@ -289,11 +333,17 @@
         </div>`
       : `<div class="envie vide-envie"><div class="section"><div class="script">Ma prochaine envie</div></div>
           <div class="boutons"><button class="btn" data-a="envie-nouvelle">+ ENVIE</button></div></div>`;
+    /* Le dimanche (et le lundi si c'est oublié) : un rappel pour faire le point de la semaine */
+    const jourSem = enDate(auj()).getDay(), lPoint = jourSem === 0 ? lundi(auj()) : jourSem === 1 ? plusJours(lundi(auj()), -7) : null;
+    /* Ce jour-là, le rappel prend la place de la devise, juste sous « Bonjour » */
+    const devise = (lPoint && !S.points[lPoint] && plusJours(lPoint, 6) >= (S.depuis || auj()))
+      ? `<button class="devise rappel" data-a="point-semaine" data-v="${lPoint}">${esc(typo(jourSem === 0 ? "C'est dimanche : fais le point de ta semaine" : 'Lundi : fais le point de ta semaine passée'))} ›</button>`
+      : `<div class="devise">Suis le plan, pas l'humeur.</div>`;
     const phrase = `<div class="phrase"><div class="k">LA PHRASE DU JOUR</div><div class="q">«${NBSP}${esc(typo(ph.t))}${NBSP}»</div>${ph.a ? `<div class="auteur">${esc(ph.a)}</div>` : ''}</div>`;
     return `<section class="page accueil">
       <div class="marque-ligne"><div class="marque">PETITE FORTUNE</div><button class="points" data-a="reglages" aria-label="Réglages"><i></i><i></i><i></i></button></div>
       <div class="hello script">${S.prenom ? 'Bonjour ' + esc(S.prenom) : 'Bonjour'}</div>
-      <div class="devise">Suis le plan, pas l'humeur.</div>
+      ${devise}
       ${carte}
       <div class="boutons accueil"><button class="btn plein" data-a="depense">+ DÉPENSE</button><button class="btn" data-a="revenu">+ REVENU</button><button class="btn" data-a="avenir">À VENIR</button></div>
       ${envie}
@@ -309,14 +359,16 @@
         <div class="haut"><span class="cat">${esc(x.c.nom)}${al ? '<span class="point"></span>' : ''}</span><span class="chiffre${al ? ' alerte' : ''}">${eur(x.reste)}</span></div>
         <div class="barre"><i class="${al ? 'alerte' : ''}" style="width:${Math.min(100, x.part * 100).toFixed(1)}%"></i></div></div>`;
     }).join('');
-    const autres = b.autres ? `<div class="ligne"><div class="haut"><span class="cat">Autres</span><span class="petit">${eur(b.autres)} dépensés</span></div></div>` : '';
+    const autres = b.libres.map(x => `<div class="ligne"><div class="haut"><span class="cat">${esc(x.nom)}</span><span class="petit">${esc([x.dep ? eur(x.dep) + ' dépensés' : '', x.venir ? eur(x.venir) + ' à venir' : ''].filter(Boolean).join(' · '))}</span></div></div>`).join('');
+    /* « sur un budget de » = les revenus du mois (Maëva, 22/12/2026) */
+    const surQuoi = b.revenus ? 'sur un budget de ' + eur(b.revenus) : (courant ? 'note tes revenus du mois' : 'aucun revenu noté ce mois-là');
     return `<section class="page budget">
       <div class="tete"><div class="script">Mon budget</div></div>
       <div class="carte"><div class="in">
         <div class="mois"><button class="fl" data-a="mois" data-v="-1" aria-label="Mois précédent">‹</button><span class="script">${esc(moisTitre(mo))}</span><button class="fl${courant ? ' off' : ''}" data-a="mois" data-v="1" aria-label="Mois suivant">›</button></div>
         <div class="label">${courant ? 'DÉPENSÉ CE MOIS-CI' : 'DÉPENSÉ CE MOIS-LÀ'}</div>
         <div class="montant">${grand(b.depense)}</div>
-        <div class="sous">sur un budget de ${eur(b.budget)}</div>
+        <div class="sous">${surQuoi}</div>
       </div></div>
       <div class="liste">
         <div class="entete"><span>CATÉGORIE</span><span>IL RESTE</span></div>
@@ -347,9 +399,9 @@
   function ligneOp(o) {
     let n = o.note, sous;
     if (o.type === 'depense') {
-      const c = catDe(o.cat); sous = c ? c.nom : 'Autres';
-      if (!n) n = sous;
-      if (o.prel) sous += ' · prélèvement';
+      const c = catDe(o.cat);
+      if (c) { sous = c.nom; if (!n) n = c.nom; } else { sous = n ? 'Dépense' : ''; if (!n) n = 'Dépense'; }
+      if (o.prel) sous += (sous ? ' · ' : '') + 'charge';
     } else if (o.type === 'revenu') {
       const s = SOURCES.find(x => x.v === o.source);
       sous = 'Revenu' + (s && s.v !== 'autre' && s.n !== n ? ' · ' + s.n : '');
@@ -358,8 +410,10 @@
       const e = S.envies.find(x => x.id === o.envie);
       n = e ? e.nom : 'Épargne'; sous = 'Mis de côté';
     }
-    const m = o.type === 'revenu' ? '+' + NBSP + eur(o.montant, true) : eur(o.montant, true);
-    return `<div class="op" data-a="operation" data-id="${o.id}"><div><div class="n">${esc(n)}</div><div class="petit">${esc(sous)}</div></div><span class="chiffre${o.type === 'revenu' ? ' plus' : o.type === 'epargne' ? ' doux' : ''}">${m}</span></div>`;
+    /* Carnet (Maëva, 22/12/2026) : montants en gras, signe − devant les dépenses */
+    const signe = o.type === 'revenu' ? '+' : o.type === 'depense' ? '−' : '';
+    const m = (signe ? `<span class="signe">${signe}</span>` : '') + eur(o.montant, true);
+    return `<div class="op" data-a="operation" data-id="${o.id}"><div><div class="n">${esc(n)}</div>${sous ? `<div class="petit">${esc(sous)}</div>` : ''}</div><span class="chiffre${o.type === 'revenu' ? ' plus' : o.type === 'epargne' ? ' doux' : ''}">${m}</span></div>`;
   }
   function pageCarnet() {
     const mo = V.mois, courant = mo === moisDe(auj()), a = auj();
@@ -372,7 +426,7 @@
     ops.forEach(o => { let g = groupes[groupes.length - 1]; if (!g || g.date !== o.date) { g = { date: o.date, ops: [] }; groupes.push(g); } g.ops.push(o); });
     const html = groupes.map(g => {
       const dep = somme(g.ops.filter(o => o.type === 'depense')), rev = somme(g.ops.filter(o => o.type === 'revenu'));
-      const tot = dep ? eur(dep, true) : rev ? '+' + NBSP + eur(rev, true) : '';
+      const tot = dep ? '−' + NBSP + eur(dep, true) : rev ? '+' + NBSP + eur(rev, true) : '';
       const titre = g.date === a ? "AUJOURD'HUI" : g.date === hier ? 'HIER' : dateLongue(g.date).toUpperCase();
       return `<div class="jour"><div class="entete"><span>${esc(titre)}</span><span>${tot}</span></div>${g.ops.map(ligneOp).join('')}</div>`;
     }).join('');
@@ -467,10 +521,82 @@
     return l.join('');
   }
 
+  /* ---------- Semaine : ce que je dépense chaque semaine, et le point du dimanche (Maëva, 22/12/2026) ----------
+     Semaines du lundi au dimanche. « Dépensé » = le quotidien ; les charges déduites sont comptées à part. */
+  const MOIS_C = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+  const plusJours = (s, n) => { const d = enDate(s); d.setDate(d.getDate() + n); return iso(d); };
+  const lundi = s => { const d = enDate(s); return plusJours(s, -((d.getDay() + 6) % 7)); };
+  function plage(l) {
+    const a = enDate(l), b = enDate(plusJours(l, 6));
+    return a.getMonth() === b.getMonth() ? `du lundi ${jourTxt(a.getDate())} au dimanche ${jourTxt(b.getDate())} ${MOIS[b.getMonth()]}`
+      : `du lundi ${jourTxt(a.getDate())} ${MOIS[a.getMonth()]} au dimanche ${jourTxt(b.getDate())} ${MOIS[b.getMonth()]}`;
+  }
+  function totauxSemaine(l) {
+    const fin = plusJours(l, 6);
+    const dep = S.operations.filter(o => o.type === 'depense' && o.date >= l && o.date <= fin);
+    const quot = dep.filter(o => !o.prel);
+    return { l, quotidien: somme(quot), charges: somme(dep.filter(o => o.prel)), ops: quot, actif: dep.length > 0,
+      jours: [0, 1, 2, 3, 4, 5, 6].map(i => somme(quot.filter(o => o.date === plusJours(l, i)))) };
+  }
+  function serieDimanches() {
+    let l = lundi(auj()), n = 0;
+    if (!S.points[l]) l = plusJours(l, -7);
+    while (S.points[l] && n < 520) { n++; l = plusJours(l, -7); }
+    return n;
+  }
+  function bilanSemaine() {
+    const a = auj(), cette = lundi(a), prem = lundi(premierMois() + '-01');
+    const l = (!V.semaine || V.semaine > cette) ? cette : V.semaine < prem ? prem : V.semaine;
+    const t = totauxSemaine(l), courant = l === cette;
+    const nom = courant ? 'Cette semaine' : l === plusJours(cette, -7) ? 'La semaine dernière' : 'Semaine du ' + jourTxt(enDate(l).getDate()) + ' ' + MOIS_C[enDate(l).getMonth()];
+    const nav = `<div class="mois"><button class="fl${l <= prem ? ' off' : ''}" data-a="semaine" data-v="-1" aria-label="Semaine précédente">‹</button><span class="script">${esc(nom)}</span><button class="fl${courant ? ' off' : ''}" data-a="semaine" data-v="1" aria-label="Semaine suivante">›</button></div>`;
+    const carte = `<div class="carte"><div class="in">${nav}<div class="label">${courant ? 'DÉPENSÉ CETTE SEMAINE' : 'DÉPENSÉ CETTE SEMAINE-LÀ'}</div>
+      <div class="montant">${grand(t.quotidien)}</div><div class="sous">${esc(plage(l))}</div></div></div>`;
+    const maxJ = Math.max(1, ...t.jours);
+    const jours = t.jours.map((v, i) => {
+      const d = plusJours(l, i);
+      return `<span class="col${d === a ? ' maintenant' : ''}${d > a ? ' futur' : ''}"><span class="barres">${v ? `<i class="d" style="height:${(v / maxJ * 100).toFixed(1)}%"></i>` : ''}</span><span class="m">${'LMMJVSD'[i]}</span></span>`;
+    }).join('');
+    /* Comparaisons : la semaine d'avant, ma moyenne (semaines finies), ma plus grosse dépense */
+    const ici = courant ? 'cette semaine' : 'cette semaine-là';
+    const lAvant = plusJours(l, -7), avant = lAvant >= prem ? totauxSemaine(lAvant) : null;
+    let ecart = '';
+    if (avant) { const d = t.quotidien - avant.quotidien; ecart = d > 0 ? `${eur(d)} de plus ${ici}` : d < 0 ? `${eur(-d)} de moins ${ici}` : 'autant que ' + ici; }
+    const finies = []; for (let x = prem; x < cette && finies.length < 520; x = plusJours(x, 7)) finies.push(totauxSemaine(x));
+    const moy = finies.length ? auEuro(finies.reduce((s, x) => s + x.quotidien, 0) / finies.length) : 0;
+    const grosse = t.ops.slice().sort((x, y) => y.montant - x.montant)[0];
+    const nomOp = o => o.note || (catDe(o.cat) || {}).nom || 'Dépense';
+    const chiffres = [
+      t.charges ? ligneChiffre('Charges déduites', eur(t.charges), 'doux', 'loyer, abonnements… comptés à part') : '',
+      avant ? ligneChiffre("La semaine d'avant", eur(avant.quotidien), '', ecart) : '',
+      finies.length ? ligneChiffre('Ma moyenne par semaine', eur(moy), '', `sur ${finies.length} semaine${finies.length > 1 ? 's' : ''}`) : '',
+      grosse ? ligneChiffre('Ma plus grosse dépense', eur(grosse.montant), '', nomOp(grosse)) : ''
+    ].join('');
+    /* Mes 8 dernières semaines */
+    const sem = []; for (let i = 7; i >= 0; i--) { const x = plusJours(cette, -7 * i); if (x >= prem) sem.push(totauxSemaine(x)); }
+    const maxS = Math.max(1, ...sem.map(x => x.quotidien));
+    const graphe8 = sem.map(x => `<button class="col${x.l === l ? ' maintenant' : ''}" data-a="voir-semaine" data-v="${x.l}" aria-label="${esc(plage(x.l))}"><span class="barres">${x.quotidien ? `<i class="d" style="height:${(x.quotidien / maxS * 100).toFixed(1)}%"></i>` : ''}</span><span class="m">${enDate(x.l).getDate()}/${pad(enDate(x.l).getMonth() + 1)}</span></button>`).join('');
+    /* Le point du dimanche */
+    const fait = S.points[l], serie = serieDimanches();
+    const etat = fait ? 'ok' : courant ? 'cours' : 'sans';
+    const sousP = fait ? 'fait le ' + dateCourte(fait) + (serie > 1 ? ` · ${serie} semaines de suite` : '')
+      : courant ? 'dimanche : relis ta semaine, ajoute ce qui manque' : 'pas fait cette semaine-là';
+    const point = `<div class="obj-l point-l"><button class="rond ${etat}" data-a="point-coche" data-v="${l}" aria-label="J'ai fait le point">${fait ? COCHE : ''}</button>
+      <div class="txt"><div class="n">J'ai fait le point de ma semaine</div><div class="petit">${esc(sousP)}</div></div><span class="etat ${etat}">${fait ? 'FAIT' : courant ? 'À FAIRE' : ''}</span></div>`;
+    return `${carte}
+      <div class="graphe sept">${jours}</div>
+      <div class="liste chiffres">${chiffres || '<p class="vide">Rien de noté cette semaine.</p>'}</div>
+      <div class="section"><div class="script">Le point du dimanche</div></div>
+      <div class="liste">${point}</div>
+      <div class="boutons oubli"><button class="btn" data-a="depense" data-date="${courant ? a : plusJours(l, 6)}">+ DÉPENSE OUBLIÉE</button></div>
+      ${sem.length > 1 ? `<div class="section"><div class="script">Mes dernières semaines</div></div>
+      <div class="graphe semaines" style="grid-template-columns:repeat(${sem.length}, 1fr)">${graphe8}</div><p class="note">Touche une semaine pour la revoir.</p>` : ''}`;
+  }
+
   function pageBilan() {
-    const vues = [['mois', 'MOIS'], ['annee', 'ANNÉE'], ['global', 'GLOBAL']]
+    const vues = [['semaine', 'SEMAINE'], ['mois', 'MOIS'], ['annee', 'ANNÉE'], ['global', 'GLOBAL']]
       .map(([k, n]) => `<button class="vue${V.vue === k ? ' actif' : ''}" data-a="vue" data-v="${k}">${n}</button>`).join('');
-    const corps = V.vue === 'annee' ? bilanAnnee() : V.vue === 'global' ? bilanGlobal() : bilanMois();
+    const corps = V.vue === 'semaine' ? bilanSemaine() : V.vue === 'annee' ? bilanAnnee() : V.vue === 'global' ? bilanGlobal() : bilanMois();
     return `<section class="page bilan"><div class="tete"><div class="script">Mon bilan</div></div><div class="vues">${vues}</div>${corps}</section>`;
   }
 
@@ -481,7 +607,7 @@
     const chiffres = [
       ligneChiffre('Revenus', t.revenus ? plus(t.revenus) : 'aucun', t.revenus ? 'plus' : 'doux'),
       ligneChiffre('Dépenses', eur(t.depenses)),
-      courant && bl.totalVenir ? ligneChiffre('Prélèvements à venir', eur(bl.totalVenir), 'doux') : '',
+      courant && bl.totalVenir ? ligneChiffre('Charges à venir', eur(bl.totalVenir), 'doux') : '',
       b ? ligneChiffre('Budget prévu', eur(b), 'doux') : '',
       t.envies ? ligneChiffre('Mis de côté pour mes envies', eur(t.envies)) : ''
     ].join('');
@@ -577,8 +703,11 @@
     const envies = nE ? ligneChiffre('Envies atteintes', atteintes + ' sur ' + nE) + ligneChiffre('Mis de côté pour mes envies', eur(S.envies.reduce((s, e) => s + e.verse, 0)), '', 'sur ' + eur(S.envies.reduce((s, e) => s + e.cible, 0)) + ' au total') : '';
     const c = comptes(mois.filter(mo => mo !== moA).map(etatsMois));
     const parCat = {};
-    S.operations.filter(op => op.type === 'depense' && rang(moisDe(op.date)) >= rang(prem)).forEach(op => { const k = catDe(op.cat) ? op.cat : 'autres'; parCat[k] = (parCat[k] || 0) + op.montant; });
-    const cats = Object.keys(parCat).map(k => ({ nom: k === 'autres' ? 'Autres' : catDe(k).nom, m: parCat[k] })).sort((a, b) => b.m - a.m);
+    S.operations.filter(op => op.type === 'depense' && rang(moisDe(op.date)) >= rang(prem)).forEach(op => {
+      const c = catDe(op.cat), nom = c ? c.nom : (String(op.note || '').trim() || 'Autres'), k = c ? 'c:' + c.id : 'n:' + (simple(nom) || 'autres');
+      (parCat[k] || (parCat[k] = { nom, m: 0 })).m += op.montant;
+    });
+    const cats = Object.values(parCat).sort((a, b) => b.m - a.m);
     const maxC = cats.length ? cats[0].m : 1;
     const ou = cats.slice(0, 6).map(x => `<div class="ligne"><div class="haut"><span class="cat">${esc(x.nom)}</span><span class="droite"><span class="petit">${part(x.m, T.depenses)}</span><span class="chiffre">${eur(x.m)}</span></span></div>
         <div class="barre"><i style="width:${(x.m / maxC * 100).toFixed(1)}%"></i></div></div>`).join('');
@@ -609,16 +738,20 @@
       : S.envies.filter(e => e.verse < e.cible || (op && e.id === op.envie)).map(e => ({ v: e.id, n: e.nom }));
     let choix = op ? (type === 'depense' ? op.cat : type === 'revenu' ? op.source : op.envie) : null;
     if (!op && type === 'epargne' && opts.length === 1) choix = opts[0].v;
-    FS = { genre: 'montant', type, op, txt: op ? versTexte(op.montant) : '', choix, date: op ? op.date : (dateDefaut || auj()) };
+    /* charge : la charge reconnue ; auto : le montant affiché est proposé (le clavier le remplace) */
+    FS = { genre: 'montant', type, op, txt: op ? versTexte(op.montant) : '', choix, date: op ? op.date : (dateDefaut || auj()), charge: null, auto: false };
+    const charges = (type === 'depense' && !op) ? chargesAPayer() : [];
+    const rangCharges = charges.length ? `<div class="etiquette">DÉDUIRE UNE CHARGE</div><div class="charges"><div class="rang">${charges.map(x => `<button class="btn" data-a="charge-deduire" data-id="${x.p.id}">${esc(x.p.nom.toUpperCase())}<b>${esc(eur(x.p.montant))}</b></button>`).join('')}</div></div>` : '';
     const titre = { depense: op ? 'Ma dépense' : 'Nouvelle dépense', revenu: op ? 'Mon revenu' : 'Nouveau revenu', epargne: 'Mettre de côté' }[type];
     const etiq = { depense: 'CATÉGORIE, SI TU VEUX', revenu: 'TYPE', epargne: 'POUR QUELLE ENVIE' }[type];
     const note = type !== 'epargne' ? `<label class="champ"><span class="k">${type === 'depense' ? "C'EST QUOI" : 'NOTE'}</span><input class="v" id="m-note" maxlength="60" placeholder="${type === 'depense' ? 'café, courses, vernis…' : 'facultatif'}" autocomplete="off" value="${esc(op ? op.note || '' : '')}"></label>` : '';
     const touches = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'eff']
       .map(t => `<button data-a="touche" data-v="${t}"${t === 'eff' ? ' class="eff" aria-label="Effacer"' : ''}>${t === 'eff' ? EFFACER : t}</button>`).join('');
-    ouvrirFeuille(`<div class="saisie">
+    ouvrirFeuille(`<div class="saisie${charges.length ? ' avec-charges' : ''}">
       <div class="tete"><button class="fermer" data-a="fermer" aria-label="Fermer">${CROIX}</button><div class="script">${titre}</div></div>
       <div class="carte"><div class="in"><div class="montant" id="m-aff"></div>
-        <label class="sous date"><span id="m-date-txt"></span><input type="date" id="m-date" value="${FS.date}"></label></div></div>
+        <div class="sous ligne-date"><label class="date"><span id="m-date-txt"></span><input type="date" id="m-date" value="${FS.date}"></label><span id="m-prevu"></span></div></div></div>
+      ${rangCharges}
       ${type === 'depense' ? note : ''}
       ${opts.length ? `<div class="etiquette" id="m-etiq">${etiq}</div><div class="boutons choix">${opts.map(o => `<button class="btn ${choix === o.v ? 'plein' : 'gris'}" data-a="m-choix" data-v="${esc(o.v)}">${esc(o.n.toUpperCase())}</button>`).join('')}</div>`
         : (type === 'epargne' ? '<p class="vide">Ajoute d\'abord une envie dans l\'onglet Épargne.</p>' : '')}
@@ -637,11 +770,50 @@
     el.classList.toggle('zero', !FS.txt);
   }
   function majDate() { const el = $('#m-date-txt'); if (el && FS) el.textContent = dateLongue(FS.date); }
+  function majPrevu() {
+    const el = $('#m-prevu'); if (!el || !FS) return;
+    el.textContent = FS.charge ? ' · charge reconnue' : FS.auto ? ' · montant prévu' : '';
+  }
+  /* Une catégorie à montant fixe (ex. « Vandenborre » à 45 € par mois, encore rien dépensé) propose son montant ; un montant tapé ne bouge jamais. */
+  function suggererCategorie() {
+    if (!FS || FS.type !== 'depense' || FS.op || FS.charge) return;
+    if (FS.txt && !FS.auto) return;
+    const x = FS.choix ? bilan(moisDe(FS.date)).cats.find(y => y.c.id === FS.choix) : null;
+    if (x && x.c.budget > 0 && x.depense === 0 && x.venir === 0) { FS.txt = versTexte(x.c.budget); FS.auto = true; }
+    else if (FS.auto) { FS.txt = ''; FS.auto = false; }
+    majMontant(); majPrevu();
+  }
+  /* « C'est quoi » : le nom d'une charge pas encore déduite ce mois-ci la reconnaît (montant et catégorie) ; le nom exact d'une catégorie la choisit. */
+  function reconnaitre() {
+    if (!FS || FS.type !== 'depense' || FS.op) return;
+    const el = $('#m-note'), t = simple(el ? el.value : '');
+    let p = null;
+    if (t.length >= 4 && moisDe(FS.date) === moisDe(auj())) {
+      const l = chargesAPayer().filter(x => { const n = simple(x.p.nom); return n && (n === t || n.startsWith(t) || (n.length >= 4 && t.startsWith(n + ' '))); });
+      if (l.length === 1) p = l[0].p;
+    } else if (t && moisDe(FS.date) === moisDe(auj())) {
+      const l = chargesAPayer().filter(x => simple(x.p.nom) === t);
+      if (l.length === 1) p = l[0].p;
+    }
+    if (p) {
+      if (FS.charge !== p.id) {
+        FS.charge = p.id;
+        if (!FS.txt || FS.auto) { FS.txt = versTexte(p.montant); FS.auto = true; }
+        if (catDe(p.cat)) { FS.choix = p.cat; majChoix('#feuille [data-a="m-choix"]', FS.choix); }
+      }
+    } else {
+      if (FS.charge) { FS.charge = null; if (FS.auto) { FS.txt = ''; FS.auto = false; } }
+      const c = t.length >= 3 ? S.categories.find(x => simple(x.nom) === t) : null;
+      if (c && FS.choix !== c.id) { FS.choix = c.id; majChoix('#feuille [data-a="m-choix"]', FS.choix); suggererCategorie(); }
+    }
+    majMontant(); majPrevu();
+  }
   function majChoix(groupe, valeur) {
     $$(groupe).forEach(b => { const on = b.dataset.v === valeur; b.classList.toggle('plein', on); b.classList.toggle('gris', !on); });
   }
   function touche(t) {
     let s = FS.txt;
+    if (FS.auto) { FS.auto = false; s = ''; majPrevu(); if (t === 'eff') { FS.txt = ''; majMontant(); return; } }
     if (t === 'eff') s = s.slice(0, -1);
     else if (t === ',') { if (!s.includes(',')) s = (s || '0') + ','; }
     else {
@@ -668,9 +840,24 @@
       return;
     }
     const champ = type === 'depense' ? { cat: FS.choix || null } : { source: FS.choix || 'autre' };
-    if (op) Object.assign(op, { montant: c, note, date }, champ);
-    else S.operations.push(Object.assign({ id: nouvelId(), cree: Date.now(), type, montant: c, note, date }, champ));
+    let lien = null, nv = null, reserve = false;
+    if (type === 'depense' && !op && FS.charge) {
+      const p = S.prelevements.find(x => x.id === FS.charge);
+      if (p && !(S.payes[moisDe(date)] || []).includes(p.id)) lien = p;
+    }
+    if (op) {
+      const avant = moisDe(op.date);
+      Object.assign(op, { montant: c, note, date }, champ);
+      if (op.prel && op.main && avant !== moisDe(date)) { marquer(op.prel, avant, false); marquer(op.prel, moisDe(date), true); }
+    } else {
+      nv = Object.assign({ id: nouvelId(), cree: Date.now(), type, montant: c, note, date }, champ);
+      /* « vand » ou « vandenborre » s'écrit « Vandenborre », le nom de la charge ; un titre plus long tapé exprès reste tel quel */
+      if (lien && (!note || simple(lien.nom).startsWith(simple(note)))) nv.note = lien.nom;
+      if (lien) { nv.prel = lien.id; nv.main = true; reserve = reservee(lien, moisDe(date)); marquer(lien.id, moisDe(date), true); }
+      S.operations.push(nv);
+    }
     sauver(); fermerFeuille(); rendre();
+    if (lien) { messageCharge({ p: lien, op: nv, reserve }); return; }
     const bm = bilan(moisDe(date)), ceMois = moisDe(date) === moisDe(auj());
     const x = (type === 'depense' && champ.cat) ? bm.cats.find(y => y.c.id === champ.cat) : null;
     if (x && x.c.budget) message(x.reste < 0 ? `${x.c.nom} : budget dépassé de ${eur(-x.reste)}.` : `Il te reste ${eur(x.reste)} pour ${x.c.nom}.`);
@@ -681,6 +868,8 @@
     const o = FS.op;
     confirmer('Supprimer cette ligne de ton carnet ?', 'SUPPRIMER', () => {
       if (o.type === 'epargne') { const e = S.envies.find(x => x.id === o.envie); if (e) e.verse = Math.max(0, e.verse - o.montant); }
+      /* Une charge déduite à la main et supprimée redevient à venir (sauf si son jour est passé : l'appli l'a comptée) */
+      if (o.prel && o.main) { const p = S.prelevements.find(x => x.id === o.prel); if (p && !dueAuto(p, moisDe(o.date))) marquer(o.prel, moisDe(o.date), false); }
       S.operations = S.operations.filter(x => x !== o);
       sauver(); fermerFeuille(); rendre();
     });
@@ -847,7 +1036,7 @@
     ];
     if (S.categories.length) champs.push({ k: 'cat', label: 'CATÉGORIE', type: 'choix', valeur: p ? p.cat : null, options: S.categories.map(c => ({ v: c.id, n: c.nom })) });
     feuilleForm({
-      titre: p ? 'Mon prélèvement' : 'Nouveau prélèvement',
+      titre: p ? 'Ma charge' : 'Nouvelle charge',
       champs,
       ok: v => {
         const m = centimes(v.montant), j = Number(v.jour);
@@ -860,29 +1049,40 @@
         sauver(); appliquerPrelevements();
       },
       supprimer: p ? () => { S.prelevements = S.prelevements.filter(x => x !== p); sauver(); } : null,
-      supprTexte: p ? `Supprimer le prélèvement « ${p.nom} » ? Ceux déjà passés restent dans ton carnet.` : '',
+      supprTexte: p ? `Supprimer la charge « ${p.nom} » ? Celles déjà déduites restent dans ton carnet.` : '',
       apres: feuilleAVenir
     });
   }
+  /* À venir : mes charges du mois. Le rond déduit une charge payée avant son jour (ou la remet à venir). */
   function feuilleAVenir() {
-    const mo = moisDe(auj()), a = auj();
+    const mo = moisDe(auj()), payes = S.payes[mo] || [];
     const venir = aVenir(mo), total = venir.reduce((t, x) => t + x.p.montant, 0);
-    const passes = S.prelevements.map(p => ({ p, date: datePrel(p, mo) })).filter(x => x.date <= a)
-      .sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
-    const ligne = (x, passe) => {
-      const quand = (passe && x.date < x.p.depuis) ? 'dès ' + nomMois(decale(mo, 1)) : dateLongue(x.date);
-      return `<div class="op${passe ? ' passe' : ''}" data-a="prelevement" data-id="${x.p.id}"><div><div class="n">${esc(x.p.nom)}</div><div class="petit">${esc(quand)}</div></div><span class="chiffre">${eur(x.p.montant, true)}</span></div>`;
+    const tous = S.prelevements.map(p => ({ p, date: datePrel(p, mo) })).sort(parDate);
+    const deduites = tous.filter(x => payes.includes(x.p.id));
+    const plusTard = tous.filter(x => !payes.includes(x.p.id) && x.date < x.p.depuis);
+    const ligne = (x, etat) => {
+      let quand = dateLongue(x.date);
+      if (etat === 'deduite') { const o = S.operations.find(y => y.prel === x.p.id && moisDe(y.date) === mo); quand = 'déduite le ' + dateCourte(o ? o.date : x.date); }
+      else if (etat === 'plus-tard') quand = 'dès ' + nomMois(decale(mo, 1));
+      const ok = etat === 'deduite';
+      return `<div class="op charge${ok ? ' passe' : ''}" data-a="prelevement" data-id="${x.p.id}">
+        <button class="rond${ok ? ' ok' : ''}" data-a="charge-coche" data-id="${x.p.id}" aria-label="${ok ? 'Remettre à venir' : 'Déduire maintenant'}">${ok ? COCHE : ''}</button>
+        <div class="txt"><div class="n">${esc(x.p.nom)}</div><div class="petit">${esc(quand)}</div></div><span class="chiffre">${eur(x.p.montant, true)}</span></div>`;
     };
+    const blocs = [];
+    if (venir.length) blocs.push(['CHARGE', 'MONTANT', venir.map(x => ligne(x, 'venir'))]);
+    if (deduites.length) blocs.push(['DÉJÀ DÉDUITES CE MOIS-CI', '', deduites.map(x => ligne(x, 'deduite'))]);
+    if (plusTard.length) blocs.push(['À PARTIR DE ' + nomMois(decale(mo, 1)).toUpperCase(), '', plusTard.map(x => ligne(x, 'plus-tard'))]);
     FS = { genre: 'avenir' };
     ouvrirFeuille(`<div class="tete"><button class="retour" data-a="fermer" aria-label="Retour">‹</button><div class="script">À venir</div></div>
       <div class="carte"><div class="in"><div class="label">D'ICI LE ${esc((nbJours(mo) + ' ' + nomMois(mo)).toUpperCase())}</div><div class="montant">${grand(total)}</div>
-        <div class="sous">${total ? 'déjà déduits de ton reste à dépenser' : "plus rien d'ici la fin du mois"}</div></div></div>
+        <div class="sous">${total ? 'déjà réservés dans ton reste à dépenser' : "plus rien d'ici la fin du mois"}</div></div></div>
       <div class="liste avenir">
-        ${venir.length ? '<div class="entete"><span>PRÉLÈVEMENT</span><span>MONTANT</span></div>' + venir.map(x => ligne(x, false)).join('') : ''}
-        ${passes.length ? '<div class="entete deja"><span>DÉJÀ PASSÉS CE MOIS-CI</span><span></span></div>' + passes.map(x => ligne(x, true)).join('') : ''}
-        ${S.prelevements.length ? '' : '<p class="vide">Loyer, téléphone, abonnements : note ce qui part tout seul chaque mois.</p>'}
+        ${blocs.map((b, i) => `<div class="entete${i ? ' deja' : ''}"><span>${esc(b[0])}</span><span>${esc(b[1])}</span></div>${b[2].join('')}`).join('')}
+        ${S.prelevements.length ? '' : '<p class="vide">Loyer, téléphone, abonnements : note ce qui revient chaque mois.</p>'}
       </div>
-      <div class="boutons bas-liste"><button class="btn" data-a="prelevement-nouveau">+ PRÉLÈVEMENT</button></div>`);
+      ${venir.length || plusTard.length ? '<p class="note">Une charge déjà payée ? Touche son rond : elle est déduite tout de suite.</p>' : ''}
+      <div class="boutons bas-liste"><button class="btn" data-a="prelevement-nouveau">+ CHARGE</button></div>`);
   }
   function feuilleReglages() {
     feuilleForm({
@@ -906,9 +1106,13 @@
     d.hidden = false; DLG = action;
   }
   function fermerDialogue() { const d = $('#dialogue'); d.hidden = true; d.innerHTML = ''; DLG = null; }
-  function message(t) {
-    const m = $('#message'); m.textContent = t; m.classList.add('vu');
-    clearTimeout(message.t); message.t = setTimeout(() => m.classList.remove('vu'), 2800);
+  /* Petit message ; avec une action, il porte « ANNULER » et reste 6 secondes */
+  function message(t, annuler) {
+    const m = $('#message');
+    m.innerHTML = `<span>${esc(t)}</span>` + (annuler ? '<button class="annuler" data-a="msg-annuler">ANNULER</button>' : '');
+    message.annuler = annuler || null;
+    m.classList.toggle('action', !!annuler); m.classList.add('vu');
+    clearTimeout(message.t); message.t = setTimeout(() => { m.classList.remove('vu'); message.annuler = null; }, annuler ? 6000 : 2800);
   }
   function secouer(sel) { const el = $(sel); if (!el) return; el.classList.remove('secoue'); void el.offsetWidth; el.classList.add('secoue'); }
 
@@ -996,10 +1200,10 @@
           <div class="l2"><span>le</span><input class="jour-in" data-mr="prels" data-i="${i}" data-c="jour" value="${esc(p.jour)}" inputmode="numeric" maxlength="2" placeholder="1"><span>du mois</span>
             <select data-mr="prels" data-i="${i}" data-c="cat">${options(p.cat)}</select>
             <button class="x" data-a="mr-prel-suppr" data-i="${i}" aria-label="Retirer">${CROIX_P}</button></div></div>`).join('');
-      corps = `<div class="tete">${retour}<div class="script">Mes prélèvements</div></div>
-        <p class="intro">Ce qui part tout seul chaque mois : loyer, téléphone, abonnements. Je les déduis d'avance.</p>
+      corps = `<div class="tete">${retour}<div class="script">Mes charges</div></div>
+        <p class="intro">Ce qui revient chaque mois : loyer, téléphone, abonnements. Je les réserve d'avance.</p>
         <div class="form">${lignes}</div>
-        <div class="boutons ajout"><button class="btn" data-a="mr-prel-ajout">+ PRÉLÈVEMENT</button></div>
+        <div class="boutons ajout"><button class="btn" data-a="mr-prel-ajout">+ CHARGE</button></div>
         <p class="erreur" id="mr-erreur"></p>
         <div class="boutons valider"><button class="btn plein" data-a="mr-fin">C'EST PRÊT</button></div>`;
     }
@@ -1010,7 +1214,7 @@
     for (const p of prels) {
       const j = Number(p.jour);
       if (!p.nom.trim() || !centimes(p.montant) || !(Number.isInteger(j) && j >= 1 && j <= 31)) {
-        $('#mr-erreur').textContent = 'Chaque prélèvement a besoin d\'un nom, d\'un montant et d\'un jour (1 à 31).'; return;
+        $('#mr-erreur').textContent = 'Chaque charge a besoin d\'un nom, d\'un montant et d\'un jour (1 à 31).'; return;
       }
     }
     const a = auj();
@@ -1062,7 +1266,28 @@
       case 'prelevement-nouveau': feuillePrelevement(); break;
       case 'fermer': if (FS && FS.o && FS.o.apres) FS.o.apres(); else fermerFeuille(); break;
       case 'touche': touche(v); break;
-      case 'm-choix': FS.choix = FS.choix === v ? null : v; majChoix('#feuille [data-a="m-choix"]', FS.choix); break;
+      case 'm-choix': FS.choix = FS.choix === v ? null : v; majChoix('#feuille [data-a="m-choix"]', FS.choix); suggererCategorie(); break;
+      case 'charge-deduire': { const r = payerCharge(id); fermerFeuille(); rendre(); if (r) messageCharge(r); break; }
+      case 'charge-coche': {
+        const mo = moisDe(auj()), p = S.prelevements.find(x => x.id === id); if (!p) break;
+        if (!(S.payes[mo] || []).includes(id)) { const r = payerCharge(id); rendre(); feuilleAVenir(); if (r) messageCharge(r); }
+        else {
+          const o = S.operations.find(x => x.prel === id && x.main && moisDe(x.date) === mo);
+          if (o && !dueAuto(p, mo)) { annulerCharge(o); rendre(); feuilleAVenir(); message(`${p.nom} n'est plus déduite.`); }
+          else message('Son jour est passé : elle reste déduite. Tu la retrouves dans ton carnet.');
+        }
+        break;
+      }
+      case 'msg-annuler': { const f = message.annuler; message.annuler = null; $('#message').classList.remove('vu'); if (f) f(); break; }
+      case 'semaine': { const cette = lundi(auj()), l = plusJours(V.semaine && V.semaine <= cette ? V.semaine : cette, 7 * Number(v)); if (l <= cette && l >= lundi(premierMois() + '-01')) { V.semaine = l; rendre(); } break; }
+      case 'voir-semaine': V.semaine = v; rendre(); break;
+      case 'point-semaine': V.onglet = 'bilan'; V.vue = 'semaine'; V.semaine = v; window.scrollTo(0, 0); rendre(); break;
+      case 'point-coche': {
+        if (S.points[v]) delete S.points[v]; else S.points[v] = auj();
+        sauver(); rendre();
+        if (S.points[v]) { const n = serieDimanches(); message(n > 1 ? `Ta semaine est faite : ${n} semaines de suite. Bravo.` : 'Ta semaine est faite. Bravo.'); }
+        break;
+      }
       case 'm-ok': okMontant(); break;
       case 'm-suppr': supprimerOp(); break;
       case 'f-choix': { const k = el.dataset.k; FS.choix[k] = FS.choix[k] === v ? null : v; majChoix(`#feuille [data-a="f-choix"][data-k="${k}"]`, FS.choix[k]); break; }
@@ -1094,7 +1319,11 @@
     else if (MR[mr] && MR[mr][Number(i)]) MR[mr][Number(i)][c] = t.value;
     if (mr === 'cats') { const tot = $('#mr-total'); if (tot) tot.textContent = eur(totalMR()); }
   };
-  document.addEventListener('input', ev => { const t = ev.target; if (MR && t.dataset && t.dataset.mr) lireMR(t); });
+  document.addEventListener('input', ev => {
+    const t = ev.target;
+    if (MR && t.dataset && t.dataset.mr) lireMR(t);
+    else if (t.id === 'm-note' && FS && FS.genre === 'montant') reconnaitre();
+  });
   document.addEventListener('change', ev => {
     const t = ev.target;
     if (t.id === 'm-date' && FS) { FS.date = t.value || auj(); majDate(); }
@@ -1115,6 +1344,7 @@
     const e = P.get('ecran') || 'accueil';
     if (P.get('vue')) V.vue = P.get('vue');
     if (/^\d{4}-\d{2}$/.test(P.get('mois') || '')) V.mois = P.get('mois');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(P.get('semaine') || '')) V.semaine = lundi(P.get('semaine'));
     if (e === 'ouverture') { ouverture(); return; }
     if (/^depart[123]$/.test(e)) {
       miseEnRoute(Number(e.slice(-1)));
