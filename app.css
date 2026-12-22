@@ -171,6 +171,8 @@ body.sans-onglets .page { min-height:calc(100dvh - var(--haut) - var(--bas)); }
 .prevoir .liste { margin-top:26px; }
 .prevoir .entete.suite { margin-top:24px; }
 .prevoir .boutons { margin-top:22px; }
+/* Plusieurs revenus prévus (1.6) : le bouton d'ajout reste collé à la liste des revenus */
+.prevoir .boutons.rev-ajout { margin-top:14px; }
 .prevoir .section { margin-top:32px; }
 .prevoir .section + .liste { margin-top:6px; }
 .mm.ici { background:rgba(176,141,87,.09); }
