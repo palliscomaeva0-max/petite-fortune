@@ -9,7 +9,7 @@
   const P = new URLSearchParams(location.search);
   const PHOTO = P.has('photo');
   const DEMO = P.has('demo') ? (P.get('demo') || 'maquettes') : null;
-  const VERSION = '1.2 du 22/12/2026';
+  const VERSION = '1.3 du 22/12/2026';
 
   const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
   const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
@@ -85,6 +85,8 @@
   }
   const eur = (c, t) => euros(c, t) + NBSP + '€';
   const grand = c => esc(euros(c)) + '<span class="eur">€</span>';
+  /* Dépassement (Maëva, 22/12/2026) : le montant en rouge, « au-delà » en gras */
+  const depasse = (c, mot) => `<span class="depasse"><span class="chiffre rouge">${esc(eur(c))}</span><b>${esc(mot || 'au-delà')}</b></span>`;
   function centimes(txt) {
     if (txt == null) return null;
     const s = String(txt).replace(/[\s  €]/g, '').replace(',', '.');
@@ -97,7 +99,8 @@
 
   /* ---------- Données ---------- */
   function vide() {
-    return { v: 1, pret: false, prenom: '', depuis: null, categories: [], operations: [], prelevements: [], payes: {}, envies: [], objectif: null, pas: [], regles: [], epargneVisee: null, points: {} };
+    /* prevus[mois] = { revenus, epargne } prévus pour un mois à venir ; prevues = dépenses prévues en plus { id, mo, nom, montant } (22/12/2026) */
+    return { v: 1, pret: false, prenom: '', depuis: null, categories: [], operations: [], prelevements: [], payes: {}, envies: [], objectif: null, pas: [], regles: [], epargneVisee: null, points: {}, prevus: {}, prevues: [] };
   }
   function suggestionsPlan(s) {
     s.pas = [
@@ -149,6 +152,15 @@
       { id: nouvelId(), si: 'un achat dépasse 50 €', alors: "j'attends 48 heures" },
       { id: nouvelId(), si: 'je reçois une prime', alors: "j'en mets la moitié de côté" }
     ];
+    s.prevues = [
+      { id: nouvelId(), mo: '2027-01', nom: "Soldes d'hiver", montant: 15000 },
+      { id: nouvelId(), mo: '2027-03', nom: 'Anniversaire de maman', montant: 8000 }
+    ];
+    if (DEMO !== 'histoire') s.epargneVisee = 30000;
+    if (DEMO === 'depasse') {
+      /* Photos d'un mois dépassé : Cafés & sorties au-delà de son budget, Disney sans budget, dépenses au-delà des revenus */
+      s.operations.push(d('2026-12-19', 60, F, 'Soirée de Noël'), d('2026-12-20', 780, null, 'Disney'));
+    }
     if (DEMO === 'histoire') {
       /* Essais du Bilan : septembre, octobre et novembre 2026 en plus de décembre */
       s.depuis = '2026-09-01';
@@ -165,6 +177,9 @@
         mois[mo].forEach(([e, so, n], i) => s.operations.push(r(mo + (i ? '-28' : '-01'), e, so, n)));
         dep[mo].forEach(([e, cid, n], i) => s.operations.push(d(mo + '-' + pad(Math.min(28, 1 + i * 3)), e, cid, n)));
       });
+      /* L'épargne notée par Maëva elle-même, sur son compte épargne */
+      [['2026-09-02', 300], ['2026-10-02', 400], ['2026-11-02', 200], ['2026-12-02', 300]]
+        .forEach(([date, e]) => s.operations.push({ id: nouvelId(), cree: ++t, type: 'epargne', montant: e * 100, envie: null, note: 'Compte épargne', date }));
     }
     return s;
   }
@@ -179,7 +194,7 @@
   }
 
   let S = charger();
-  const V = { onglet: 'accueil', mois: moisDe(auj()), filtre: 'tout', vue: 'mois', annee: Number(auj().slice(0, 4)), semaine: null };
+  const V = { onglet: 'accueil', mois: moisDe(auj()), filtre: 'tout', vue: 'mois', annee: Number(auj().slice(0, 4)), semaine: null, prevoir: null };
   let FS = null;   // la feuille ouverte
   let MR = null;   // la mise en route
   let DLG = null;  // l'action du dialogue
@@ -321,8 +336,8 @@
       carte = `<div class="carte" data-a="onglet" data-v="bilan"><div class="in"><div class="script">${esc(moisTitre(mo))}</div><div class="label">TU PEUX ENCORE DÉPENSER</div>
         <div class="montant">${grand(b.libre)}</div><div class="sous">${sous}</div></div></div>`;
     } else {
-      carte = `<div class="carte" data-a="onglet" data-v="bilan"><div class="in"><div class="script">${esc(moisTitre(mo))}</div><div class="label">AU-DELÀ DE TES REVENUS DE</div>
-        <div class="montant">${grand(-b.libre)}</div><div class="sous">pour ${eur(b.revenus)} de revenus ce mois-ci</div></div></div>`;
+      carte = `<div class="carte" data-a="onglet" data-v="bilan"><div class="in"><div class="script">${esc(moisTitre(mo))}</div><div class="label gras">AU-DELÀ DE TES REVENUS DE</div>
+        <div class="montant rouge">${grand(-b.libre)}</div><div class="sous">pour ${eur(b.revenus)} de revenus ce mois-ci</div></div></div>`;
     }
     const envie = e
       ? `<div class="envie" data-a="onglet" data-v="epargne">
@@ -352,35 +367,160 @@
   }
 
   function pageBudget() {
+    if (V.prevoir) return pagePrevoir();
     const mo = V.mois, b = bilan(mo), courant = mo === moisDe(auj());
-    const lignes = b.cats.map(x => {
-      const al = x.part >= 0.75;
-      return `<div class="ligne" data-a="categorie" data-id="${x.c.id}">
-        <div class="haut"><span class="cat">${esc(x.c.nom)}${al ? '<span class="point"></span>' : ''}</span><span class="chiffre${al ? ' alerte' : ''}">${eur(x.reste)}</span></div>
-        <div class="barre"><i class="${al ? 'alerte' : ''}" style="width:${Math.min(100, x.part * 100).toFixed(1)}%"></i></div></div>`;
-    }).join('');
-    const autres = b.libres.map(x => `<div class="ligne"><div class="haut"><span class="cat">${esc(x.nom)}</span><span class="petit">${esc([x.dep ? eur(x.dep) + ' dépensés' : '', x.venir ? eur(x.venir) + ' à venir' : ''].filter(Boolean).join(' · '))}</span></div></div>`).join('');
+    /* Toutes les lignes sont identiques, avec leur barre (Maëva, 22/12/2026). Au-delà du budget, ou rien de prévu : rouge, « au-delà » en gras. */
+    const ligneCat = (nom, budget, dep, venir, reste, partV, attrs) => {
+      const d = dep + venir, hors = budget ? reste < 0 : d > 0, al = !hors && partV >= 0.75;
+      const droite = hors ? depasse(budget ? -reste : d, budget ? 'au-delà' : 'hors budget') : `<span class="chiffre${al ? ' alerte' : ''}">${esc(eur(reste))}</span>`;
+      const sous = hors ? (budget ? `${eur(d)} sur un budget de ${eur(budget)}` : [dep ? eur(dep) + ' dépensés' : '', venir ? eur(venir) + ' à venir' : ''].filter(Boolean).join(' · ') + ', sans budget prévu') : '';
+      return `<div class="ligne${hors ? ' hors' : ''}"${attrs}>
+        <div class="haut"><span class="cat">${esc(nom)}${hors ? '<span class="point rouge"></span>' : al ? '<span class="point"></span>' : ''}</span>${droite}</div>
+        <div class="barre"><i class="${hors ? 'rouge' : al ? 'alerte' : ''}" style="width:${hors ? 100 : Math.min(100, partV * 100).toFixed(1)}%"></i></div>
+        ${sous ? `<div class="bas-l petit">${esc(sous)}</div>` : ''}</div>`;
+    };
+    const lignes = b.cats.map(x => ligneCat(x.c.nom, x.c.budget || 0, x.depense, x.venir, x.reste, x.part, ` data-a="categorie" data-id="${x.c.id}"`)).join('');
+    /* Une dépense sans catégorie (« Disney ») : même ligne ; un toucher lui donne un budget */
+    const autres = b.libres.map(x => ligneCat(x.nom, 0, x.dep, x.venir, -(x.dep + x.venir), 1, ` data-a="categorie-libre" data-v="${esc(x.nom)}"`)).join('');
+    const horsBudget = /class="ligne hors"/.test(lignes + autres);
     /* « sur un budget de » = les revenus du mois (Maëva, 22/12/2026) */
     const surQuoi = b.revenus ? 'sur un budget de ' + eur(b.revenus) : (courant ? 'note tes revenus du mois' : 'aucun revenu noté ce mois-là');
+    const audessus = b.revenus && b.depense > b.revenus;
+    const prevues = S.prevues.filter(x => x.mo === mo);
     return `<section class="page budget">
       <div class="tete"><div class="script">Mon budget</div></div>
       <div class="carte"><div class="in">
-        <div class="mois"><button class="fl" data-a="mois" data-v="-1" aria-label="Mois précédent">‹</button><span class="script">${esc(moisTitre(mo))}</span><button class="fl${courant ? ' off' : ''}" data-a="mois" data-v="1" aria-label="Mois suivant">›</button></div>
+        <div class="mois"><button class="fl" data-a="mois" data-v="-1" aria-label="Mois précédent">‹</button><span class="script">${esc(moisTitre(mo))}</span><button class="fl" data-a="mois" data-v="1" aria-label="${courant ? 'Prévoir le mois suivant' : 'Mois suivant'}">›</button></div>
         <div class="label">${courant ? 'DÉPENSÉ CE MOIS-CI' : 'DÉPENSÉ CE MOIS-LÀ'}</div>
-        <div class="montant">${grand(b.depense)}</div>
-        <div class="sous">${surQuoi}</div>
+        <div class="montant${audessus ? ' rouge' : ''}">${grand(b.depense)}</div>
+        <div class="sous">${esc(surQuoi)}</div>
+        ${audessus ? `<div class="sous fort">${depasse(b.depense - b.revenus)}</div>` : ''}
       </div></div>
       <div class="liste">
         <div class="entete"><span>CATÉGORIE</span><span>IL RESTE</span></div>
         ${lignes || '<p class="vide">Aucune catégorie pour l\'instant.</p>'}${autres}
       </div>
-      <div class="boutons"><button class="btn" data-a="categorie-nouvelle">+ CATÉGORIE</button><button class="btn" data-a="ajuster">AJUSTER</button></div>
-      ${b.revenus ? `<div class="liste revenus"><div class="entete"><span>REVENUS DU MOIS</span><span>+${NBSP}${eur(b.revenus, true)}</span></div></div>` : ''}
+      ${horsBudget ? '<p class="note toucher">Touche une ligne en rouge pour changer son budget.</p>' : ''}
+      <div class="boutons"><button class="btn" data-a="categorie-nouvelle">+ CATÉGORIE</button><button class="btn" data-a="ajuster">AJUSTER</button>${courant ? '<button class="btn" data-a="prevoir">PRÉVOIR</button>' : ''}</div>
+      ${prevues.length ? `<div class="liste revenus"><div class="entete"><span>PRÉVU ${courant ? 'CE MOIS-CI' : 'CE MOIS-LÀ'}</span><span></span></div>${prevues.map(x => `<div class="op" data-a="prevue" data-id="${x.id}"><div><div class="n">${esc(x.nom)}</div><div class="petit">noté dans tes prévisions</div></div><span class="chiffre">${esc(eur(x.montant))}</span></div>`).join('')}</div>` : ''}
+      ${b.revenus ? `<div class="liste revenus"><div class="op" data-a="voir-revenus"><div><div class="n">Revenus du mois</div><div class="petit">touche pour les voir</div></div><span class="chiffre plus fort">+${NBSP}${esc(eur(b.revenus, true))}</span></div></div>` : ''}
     </section>`;
   }
 
+  /* ---------- Prévoir les mois suivants (Maëva, 22/12/2026) ----------
+     Pour un mois à venir : revenus prévus et épargne prévue (notés par elle ; sinon ceux du mois d'avant),
+     son budget par catégorie (ou ses charges si elles le dépassent), les charges sans catégorie et les dépenses prévues en plus.
+     Il te restera = revenus prévus - tout ça - épargne prévue. L'appli ne calcule jamais l'épargne à sa place. */
+  function prevuRef(mo, k) {
+    const cur = moisDe(auj());
+    let m = mo, n = 0;
+    while (rang(m) > rang(cur) && n < 30) { const p = S.prevus[m]; if (p && p[k] != null) return { montant: p[k], de: m }; m = decale(m, -1); n++; }
+    if (k === 'epargne') return S.epargneVisee ? { montant: S.epargneVisee, visee: true } : { montant: 0 };
+    for (let i = 0; i < 12; i++) { const r = totauxMois(m).revenus; if (r) return { montant: r, de: m, reel: true }; m = decale(m, -1); }
+    return { montant: 0 };
+  }
+  function prevision(mo) {
+    const rev = prevuRef(mo, 'revenus'), ep = prevuRef(mo, 'epargne');
+    const charges = S.prelevements.filter(p => !p.depuis || rang(moisDe(p.depuis)) <= rang(mo));
+    const cats = S.categories.map(c => { const ch = charges.filter(p => p.cat === c.id).reduce((t, p) => t + p.montant, 0); return { c, charges: ch, prevu: Math.max(c.budget || 0, ch) }; });
+    const libres = charges.filter(p => !catDe(p.cat));
+    const enPlus = S.prevues.filter(x => x.mo === mo);
+    const budget = cats.reduce((t, x) => t + x.prevu, 0) + libres.reduce((t, p) => t + p.montant, 0);
+    const extra = enPlus.reduce((t, x) => t + x.montant, 0);
+    return { mo, rev, ep, revenus: rev.montant, epargne: ep.montant, cats, libres, enPlus, budget, extra, depenses: budget + extra, reste: rev.montant - budget - extra - ep.montant };
+  }
+  function pagePrevoir() {
+    const cur = moisDe(auj()), mo = V.prevoir;
+    if (rang(mo) <= rang(cur)) { V.prevoir = null; return pageBudget(); }
+    const p = prevision(mo), dernier = rang(mo) >= rang(cur) + 12, nm = nomMois(mo);
+    const nav = `<div class="mois"><button class="fl" data-a="mois" data-v="-1" aria-label="Mois précédent">‹</button><span class="script">${esc(moisTitre(mo))}</span><button class="fl${dernier ? ' off' : ''}" data-a="mois" data-v="1" aria-label="Mois suivant">›</button></div>`;
+    let carte;
+    if (!p.revenus) carte = `<div class="carte"><div class="in">${nav}<div class="label">TES REVENUS PRÉVUS</div><div class="sous">Note-les pour savoir ce qu'il te restera.</div>
+        <div class="boutons" style="margin-top:16px"><button class="btn plein" data-a="prevu" data-v="revenus">REVENUS PRÉVUS</button></div></div></div>`;
+    else if (p.reste >= 0) carte = `<div class="carte"><div class="in">${nav}<div class="label">IL TE RESTERA</div><div class="montant">${grand(p.reste)}</div>
+        <div class="sous">${esc('sur ' + eur(p.revenus) + ' de revenus prévus')}</div></div></div>`;
+    else carte = `<div class="carte"><div class="in">${nav}<div class="label gras">AU-DELÀ DE TES REVENUS DE</div><div class="montant rouge">${grand(-p.reste)}</div>
+        <div class="sous">${esc('tu prévois ' + eur(p.depenses + p.epargne) + ' pour ' + eur(p.revenus) + ' de revenus')}</div></div></div>`;
+    const lp = (n, v, sous, attrs, cls) => `<div class="op"${attrs || ''}><div><div class="n">${esc(n)}</div>${sous ? `<div class="petit">${esc(sous)}</div>` : ''}</div><span class="chiffre${cls ? ' ' + cls : ''}">${v}</span></div>`;
+    const deTxt = r => (r.de === mo ? 'noté pour ' + nm : r.visee ? "ton objectif d'épargne" : r.de ? 'comme en ' + nomMois(r.de) : 'à noter, touche ici');
+    const haut = lp('Revenus prévus', p.revenus ? esc(plus(p.revenus)) : '—', deTxt(p.rev), ' data-a="prevu" data-v="revenus"', 'plus fort')
+      + lp('Épargne prévue', p.epargne ? esc(plus(p.epargne)) : '—', deTxt(p.ep), ' data-a="prevu" data-v="epargne"', 'bleu fort');
+    const budget = p.cats.filter(x => x.prevu).map(x => lp(x.c.nom, esc(eur(x.prevu)), x.charges > (x.c.budget || 0) ? 'tes charges de cette catégorie' : 'ton budget de chaque mois', ` data-a="categorie" data-id="${x.c.id}"`)).join('')
+      + p.libres.map(c => lp(c.nom, esc(eur(c.montant)), 'charge', ` data-a="prelevement" data-id="${c.id}"`)).join('');
+    const enPlus = p.enPlus.map(x => lp(x.nom, esc(eur(x.montant)), 'en plus ce mois-là', ` data-a="prevue" data-id="${x.id}"`)).join('');
+    /* Mes 6 prochains mois, et mon grand objectif avec l'épargne que je prévois */
+    const suite = []; for (let i = 1; i <= 6; i++) suite.push(prevision(decale(cur, i)));
+    const lignes = suite.map((x, i) => `<div class="mm${x.mo === mo ? ' ici' : ''}" data-a="prevoir" data-v="${x.mo}"><span class="nom">${esc(Maj(nomMois(x.mo)))}${(i === 0 || x.mo.slice(5) === '01') && autreAnnee(x.mo + '-01') ? `<i>${x.mo.slice(0, 4)}</i>` : ''}</span>
+        <span class="c">${esc(eur(x.depenses))}</span><span class="c bleu">${x.epargne ? esc(eur(x.epargne)) : '—'}</span><span class="c${x.reste < 0 ? ' rouge' : ''}">${x.revenus ? esc(eur(x.reste)) : '—'}</span></div>`).join('');
+    const totEp = suite.reduce((t, x) => t + x.epargne, 0), o = S.objectif;
+    let note = totEp ? `En 6 mois, tu prévois de mettre ${eur(totEp)} de côté.` : 'Note ton épargne prévue pour voir où tu en seras.';
+    if (o && o.actuel < o.cible && totEp) {
+      let s = o.actuel, quand = null;
+      for (let i = 1; i <= 24 && !quand; i++) { s += prevision(decale(cur, i)).epargne; if (s >= o.cible) quand = decale(cur, i); }
+      if (quand) { const ecart = rang(quand) - rang(moisDe(o.echeance)); note += ` Avec ce plan, ton grand objectif (${eur(o.cible)}) serait atteint fin ${nomMois(quand)} ${quand.slice(0, 4)}` + (ecart < 0 ? ', avant ta date.' : ecart === 0 ? ', juste à temps.' : `, ${ecart} mois après ta date.`); }
+      else note += " À ce rythme, ton grand objectif ne serait pas atteint d'ici 2 ans.";
+    }
+    return `<section class="page budget prevoir">
+      <div class="tete"><div class="script">Prévoir</div></div>
+      ${carte}
+      <div class="liste">
+        <div class="entete"><span>${esc(nm.toUpperCase())}</span><span>PRÉVU</span></div>
+        ${haut}
+        <div class="entete suite"><span>MON BUDGET</span><span>${esc(eur(p.budget))}</span></div>
+        ${budget || '<p class="vide">Aucune catégorie pour l\'instant.</p>'}
+        <div class="entete suite"><span>EN PLUS CE MOIS-LÀ</span><span>${p.extra ? esc(eur(p.extra)) : ''}</span></div>
+        ${enPlus || '<p class="vide">Un anniversaire, les soldes, un voyage : note ce qui arrive.</p>'}
+      </div>
+      <div class="boutons"><button class="btn plein" data-a="prevue-nouvelle">+ DÉPENSE PRÉVUE</button></div>
+      <div class="section"><div class="script">Mes prochains mois</div></div>
+      <div class="liste"><div class="entete quatre"><span>MOIS</span><span>DÉPENSES</span><span>ÉPARGNE</span><span>IL RESTE</span></div>${lignes}</div>
+      <p class="note">${esc(note)}</p>
+    </section>`;
+  }
+
+  /* Ma suggestion (Maëva, 22/12/2026) : la règle 50/30/20, popularisée par Elizabeth Warren et Amelia Warren Tyagi (« All Your Worth », 2005), sur les revenus nets :
+     50 % pour l'essentiel, 30 % pour les envies, 20 % de côté ; comparée à ce que son budget lui laisse. */
+  function suggestion() {
+    const cur = moisDe(auj());
+    let mo = cur, rev = 0;
+    for (let i = 0; i < 12 && !rev; i++) { rev = totauxMois(mo).revenus; if (!rev) mo = decale(mo, -1); }
+    if (!rev) return null;
+    const libresCh = S.prelevements.filter(p => !catDe(p.cat)).reduce((t, p) => t + p.montant, 0);
+    let plan = budgetTotal() + libresCh, d = 'budget';
+    if (!plan) { const avant = totauxMois(decale(cur, -1)); plan = avant.depenses; d = 'depenses'; }
+    const vingt = auEuro(rev * 0.2), dix = auEuro(rev * 0.1), laisse = rev - plan;
+    const conseil = laisse >= vingt ? vingt : laisse > 0 ? Math.floor(laisse / 100) * 100 : 0;
+    return { mo, rev, plan, d, vingt, dix, laisse, conseil, essentiel: auEuro(rev * 0.5), envies: auEuro(rev * 0.3) };
+  }
+  function blocSuggestion() {
+    const g = suggestion();
+    if (!g) return `<p class="vide">Note tes revenus du mois : je te dirai combien mettre de côté.</p>`;
+    const quoi = g.d === 'budget' ? 'ton budget de ' + eur(g.plan) : 'tes dépenses du mois dernier (' + eur(g.plan) + ')';
+    const texte = !g.plan ? `Avec ${eur(g.rev)} de revenus, mets ${eur(g.vingt)} de côté chaque mois : c'est 20 % de tes revenus.`
+      : g.laisse >= g.vingt ? `Avec ${eur(g.rev)} de revenus, mets ${eur(g.vingt)} de côté chaque mois : c'est 20 % de tes revenus. Après ${quoi}, il te reste ${eur(g.laisse)} : c'est possible.`
+      : g.laisse > 0 ? `L'idéal serait ${eur(g.vingt)} de côté (20 % de tes revenus). Après ${quoi}, il te reste ${eur(g.laisse)} : commence par ${eur(g.conseil)}, puis allège une catégorie de ${eur(g.vingt - g.conseil)}.`
+      : `Ton budget dépasse tes revenus de ${eur(-g.laisse)}. Allège d'abord une catégorie, puis vise 10 % de côté, soit ${eur(g.dix)}.`;
+    const deja = S.epargneVisee && S.epargneVisee === g.conseil;
+    return `<div class="sugg">
+      <div class="regle-3"><div><div class="chiffre">${esc(eur(g.essentiel))}</div><div class="k">50 % ESSENTIEL</div></div><div><div class="chiffre">${esc(eur(g.envies))}</div><div class="k">30 % ENVIES</div></div><div><div class="chiffre bleu">${esc(eur(g.vingt))}</div><div class="k">20 % DE CÔTÉ</div></div></div>
+      <p class="texte">${esc(texte)}</p>
+      ${g.conseil && !deja ? `<div class="boutons"><button class="btn plein" data-a="suggestion-ok" data-v="${g.conseil}">EN FAIRE MON OBJECTIF · ${esc(eur(g.conseil))}</button></div>` : ''}
+      ${deja ? '<p class="petit centre">C\'est ton objectif d\'épargne.</p>' : ''}
+    </div>`;
+  }
   function pageEpargne() {
-    const total = S.envies.reduce((t, e) => t + e.verse, 0), n = S.envies.length;
+    /* L'épargne, c'est ce qu'elle note elle-même (Maëva, 22/12/2026) : ses envies, et ce qu'elle met de côté hors envies */
+    const horsEnvies = somme(S.operations.filter(o => o.type === 'epargne' && !S.envies.some(e => e.id === o.envie)));
+    const total = S.envies.reduce((t, e) => t + e.verse, 0) + horsEnvies, n = S.envies.length;
+    const mo = moisDe(auj()), ceMois = somme(S.operations.filter(o => o.type === 'epargne' && moisDe(o.date) === mo)), v = S.epargneVisee;
+    /* « Épargne totale, comme un compte épargne » (Maëva, 22/12/2026) : les montants n'ont pas besoin d'aller à une envie */
+    const pourEnvies = total - horsEnvies;
+    const sousT = !total ? 'ajoute chaque montant que tu mets de côté' : pourEnvies ? 'dont ' + eur(pourEnvies) + ' pour tes envies' : 'comme sur un compte épargne';
+    const pv = v ? Math.min(1, ceMois / v) : 0;
+    const objectif = v ? `<div class="env" data-a="visee"><div class="haut"><span class="nom">Chaque mois</span><span class="chiffre">${pctTxt(pv)}</span></div>
+        <div class="barre"><i class="bleu" style="width:${(pv * 100).toFixed(1)}%"></i></div>
+        <div class="bas"><span class="petit">${esc(eur(ceMois) + ' sur ' + eur(v) + ' en ' + nomMois(mo))}</span><span class="petit">${ceMois >= v ? 'atteint, bravo' : esc('il manque ' + eur(v - ceMois))}</span></div></div>`
+      : `<div class="boutons" style="margin-top:12px"><button class="btn" data-a="visee">FIXER MON OBJECTIF</button></div>`;
     const items = S.envies.map(e => `<div class="env" data-a="envie" data-id="${e.id}">
         <div class="haut"><span class="nom">${esc(e.nom)}</span><span class="chiffre">${pctTxt(pct(e))}</span></div>
         <div class="barre"><i style="width:${(pct(e) * 100).toFixed(1)}%"></i></div>
@@ -388,11 +528,16 @@
       </div>`).join('');
     return `<section class="page epargne">
       <div class="tete"><div class="script">Mon épargne</div></div>
-      <div class="carte"><div class="in"><div class="label">MIS DE CÔTÉ</div><div class="montant">${grand(total)}</div>
-        <div class="sous">${n ? 'pour ' + n + ' envie' + (n > 1 ? 's' : '') : "ta première envie t'attend"}</div></div></div>
+      <div class="carte"><div class="in"><div class="label">MON ÉPARGNE TOTALE</div><div class="montant bleu">${grand(total)}</div>
+        <div class="sous">${esc(sousT)}</div>
+        <div class="boutons" style="margin-top:16px"><button class="btn plein" data-a="verser">+ ÉPARGNE</button></div></div></div>
+      <div class="section"><div class="script">Mon objectif d'épargne</div></div>
+      <div class="liste">${objectif}</div>
+      <div class="section"><div class="script">Ma suggestion</div></div>
+      <div class="liste">${blocSuggestion()}</div>
       <div class="section"><div class="script">Mes envies</div></div>
       <div class="liste">${items || '<p class="vide">Un voyage, un parfum, un manteau : note ce qui te fait rêver.</p>'}</div>
-      <div class="boutons">${n ? '<button class="btn plein" data-a="verser">VERSER</button>' : ''}<button class="btn" data-a="envie-nouvelle">+ ENVIE</button></div>
+      <div class="boutons"><button class="btn" data-a="envie-nouvelle">+ ENVIE</button></div>
     </section>`;
   }
 
@@ -408,12 +553,12 @@
       if (!n) n = s ? s.n : 'Revenu';
     } else {
       const e = S.envies.find(x => x.id === o.envie);
-      n = e ? e.nom : 'Épargne'; sous = 'Mis de côté';
+      n = e ? e.nom : (o.note || 'Épargne'); sous = 'Mis de côté' + (e && o.note ? ' · ' + o.note : '');
     }
-    /* Carnet (Maëva, 22/12/2026) : montants en gras, signe − devant les dépenses */
-    const signe = o.type === 'revenu' ? '+' : o.type === 'depense' ? '−' : '';
-    const m = (signe ? `<span class="signe">${signe}</span>` : '') + eur(o.montant, true);
-    return `<div class="op" data-a="operation" data-id="${o.id}"><div><div class="n">${esc(n)}</div>${sous ? `<div class="petit">${esc(sous)}</div>` : ''}</div><span class="chiffre${o.type === 'revenu' ? ' plus' : o.type === 'epargne' ? ' doux' : ''}">${m}</span></div>`;
+    /* Carnet (Maëva, 22/12/2026) : montants en gras, signe − devant les dépenses, revenus et épargne en bleu roi avec + */
+    const signe = o.type === 'depense' ? '−' : '+';
+    const m = `<span class="signe">${signe}</span>` + esc(eur(o.montant, true));
+    return `<div class="op" data-a="operation" data-id="${o.id}"><div><div class="n">${esc(n)}</div>${sous ? `<div class="petit">${esc(sous)}</div>` : ''}</div><span class="chiffre${o.type === 'revenu' ? ' plus' : o.type === 'epargne' ? ' bleu' : ''}">${m}</span></div>`;
   }
   function pageCarnet() {
     const mo = V.mois, courant = mo === moisDe(auj()), a = auj();
@@ -421,16 +566,17 @@
     let ops = S.operations.filter(o => moisDe(o.date) === mo);
     if (V.filtre === 'depenses') ops = ops.filter(o => o.type === 'depense');
     else if (V.filtre === 'revenus') ops = ops.filter(o => o.type === 'revenu');
+    else if (V.filtre === 'epargne') ops = ops.filter(o => o.type === 'epargne');
     ops.sort((x, y) => (x.date < y.date ? 1 : x.date > y.date ? -1 : (y.cree || 0) - (x.cree || 0)));
     const groupes = [];
     ops.forEach(o => { let g = groupes[groupes.length - 1]; if (!g || g.date !== o.date) { g = { date: o.date, ops: [] }; groupes.push(g); } g.ops.push(o); });
     const html = groupes.map(g => {
       const dep = somme(g.ops.filter(o => o.type === 'depense')), rev = somme(g.ops.filter(o => o.type === 'revenu'));
-      const tot = dep ? '−' + NBSP + eur(dep, true) : rev ? '+' + NBSP + eur(rev, true) : '';
+      const tot = dep ? '−' + NBSP + eur(dep, true) : rev ? `<span class="bleu">+${NBSP}${esc(eur(rev, true))}</span>` : '';
       const titre = g.date === a ? "AUJOURD'HUI" : g.date === hier ? 'HIER' : dateLongue(g.date).toUpperCase();
       return `<div class="jour"><div class="entete"><span>${esc(titre)}</span><span>${tot}</span></div>${g.ops.map(ligneOp).join('')}</div>`;
     }).join('');
-    const filtres = [['tout', 'TOUT'], ['depenses', 'DÉPENSES'], ['revenus', 'REVENUS']]
+    const filtres = [['tout', 'TOUT'], ['depenses', 'DÉPENSES'], ['revenus', 'REVENUS'], ['epargne', 'ÉPARGNE']]
       .map(([k, n]) => `<button class="btn${V.filtre === k ? '' : ' gris'}" data-a="filtre" data-v="${k}">${n}</button>`).join('');
     return `<section class="page carnet">
       <div class="tete"><div class="script">Mon carnet</div></div>
@@ -478,7 +624,9 @@
   function totauxMois(mo) {
     const ops = S.operations.filter(o => moisDe(o.date) === mo);
     const revenus = somme(ops.filter(o => o.type === 'revenu')), depenses = somme(ops.filter(o => o.type === 'depense'));
-    return { mo, revenus, depenses, envies: somme(ops.filter(o => o.type === 'epargne')), solde: revenus - depenses, actif: ops.length > 0 };
+    /* epargne = ce qu'elle a noté elle-même (Maëva, 22/12/2026 : l'appli ne calcule pas son épargne) ; solde sert seulement à voir un dépassement */
+    const epargne = somme(ops.filter(o => o.type === 'epargne'));
+    return { mo, revenus, depenses, epargne, envies: epargne, solde: revenus - depenses, actif: ops.length > 0 };
   }
   function premierMois() {
     let m = S.depuis ? moisDe(S.depuis) : moisDe(auj());
@@ -495,22 +643,29 @@
     const t = totauxMois(mo), courant = mo === moisDe(auj()), b = budgetTotal(), v = visee();
     let budget = 'sans', epargne = 'sans';
     if (b && t.actif) budget = courant ? (bilan(mo).reste >= 0 ? 'cours' : 'non') : (t.depenses <= b ? 'ok' : 'non');
-    if (v && t.revenus) epargne = t.solde >= v.montant ? 'ok' : (courant ? 'cours' : 'non');
+    if (v && (t.actif || courant)) epargne = t.epargne >= v.montant ? 'ok' : (courant ? 'cours' : 'non');
     return { t, budget, epargne, v };
   }
   const MOT = { ok: 'ATTEINT', cours: 'EN COURS', non: 'MANQUÉ', sans: '' };
-  function ligneObjectif(titre, sous, etat, attrs, mot) {
-    return `<div class="obj-l"${attrs || ''}><span class="rond ${etat}">${etat === 'ok' ? COCHE : ''}</span>
-      <div class="txt"><div class="n">${esc(titre)}</div>${sous ? `<div class="petit">${esc(sous)}</div>` : ''}</div><span class="etat ${etat}">${mot || MOT[etat]}</span></div>`;
+  /* o.brut : sous déjà en HTML ; o.rouge : dépassement */
+  function ligneObjectif(titre, sous, etat, attrs, mot, o = {}) {
+    const r = o.rouge ? ' rouge' : '';
+    return `<div class="obj-l"${attrs || ''}><span class="rond ${etat}${r}">${etat === 'ok' ? COCHE : ''}</span>
+      <div class="txt"><div class="n">${esc(titre)}</div>${sous ? `<div class="petit">${o.brut ? sous : esc(sous)}</div>` : ''}</div><span class="etat ${etat}${r}">${mot || MOT[etat]}</span></div>`;
   }
-  const ligneChiffre = (n, v, cls, sous) => `<div class="op"><div><div class="n">${esc(n)}</div>${sous ? `<div class="petit">${esc(sous)}</div>` : ''}</div><span class="chiffre${cls ? ' ' + cls : ''}">${v}</span></div>`;
+  const ligneChiffre = (n, v, cls, sous, brut) => `<div class="op"><div><div class="n">${esc(n)}</div>${sous ? `<div class="petit">${brut ? sous : esc(sous)}</div>` : ''}</div><span class="chiffre${cls ? ' ' + cls : ''}">${v}</span></div>`;
   const plus = c => '+' + NBSP + eur(c);
-  function carteEpargne(haut, t, quand, extra, suite) {
-    let label, montant, sous;
-    if (t.revenus && t.solde >= 0) { label = 'ÉPARGNÉ ' + quand; montant = t.solde; sous = 'soit ' + part(t.solde, t.revenus) + ' de tes revenus'; }
-    else if (t.revenus) { label = 'AU-DELÀ DE TES REVENUS ' + quand; montant = -t.solde; sous = 'tes dépenses dépassent tes revenus'; }
-    else { label = 'DÉPENSÉ ' + quand; montant = t.depenses; sous = 'aucun revenu noté'; }
-    return `<div class="carte"><div class="in">${haut}<div class="label">${esc(label)}</div><div class="montant">${grand(montant)}</div>
+  /* Dépenses au-delà des revenus : en rouge, « au-delà » en gras */
+  const ligneDepenses = t => (t.revenus && t.depenses > t.revenus)
+    ? ligneChiffre('Dépenses', esc(eur(t.depenses)), 'rouge', depasse(t.depenses - t.revenus) + ' de tes revenus', true)
+    : ligneChiffre('Dépenses', esc(eur(t.depenses)));
+  /* La carte du Bilan montre l'épargne NOTÉE par elle, jamais revenus - dépenses */
+  function carteEpargne(haut, t, quand, extra, suite, date) {
+    if (!t.epargne) return `<div class="carte"><div class="in">${haut}<div class="label">${esc('ÉPARGNÉ ' + quand)}</div><div class="montant bleu">${grand(0)}</div>
+      <div class="sous">rien de noté : ajoute ce que tu mets de côté</div>
+      <div class="boutons" style="margin-top:14px"><button class="btn plein" data-a="verser"${date ? ` data-date="${date}"` : ''}>+ ÉPARGNE</button></div></div></div>`;
+    const sous = t.revenus ? 'soit ' + part(t.epargne, t.revenus) + ' de tes revenus' : 'noté par toi';
+    return `<div class="carte"><div class="in">${haut}<div class="label">${esc('ÉPARGNÉ ' + quand)}</div><div class="montant bleu">${grand(t.epargne)}</div>
       <div class="sous">${esc((extra || '') + sous + (suite || ''))}</div></div></div>`;
   }
   function comptes(liste) {
@@ -603,34 +758,32 @@
   function bilanMois() {
     const mo = V.mois, courant = mo === moisDe(auj()), e = etatsMois(mo), t = e.t, b = budgetTotal(), bl = bilan(mo);
     const nav = `<div class="mois"><button class="fl" data-a="mois" data-v="-1" aria-label="Mois précédent">‹</button><span class="script">${esc(moisTitre(mo))}</span><button class="fl${courant ? ' off' : ''}" data-a="mois" data-v="1" aria-label="Mois suivant">›</button></div>`;
-    const carte = carteEpargne(nav, t, courant ? 'CE MOIS-CI' : 'CE MOIS-LÀ', courant && t.revenus && t.solde >= 0 ? "pour l'instant, " : '');
+    const carte = carteEpargne(nav, t, courant ? 'CE MOIS-CI' : 'CE MOIS-LÀ', courant ? "pour l'instant, " : '', '', dateDans(mo));
     const chiffres = [
-      ligneChiffre('Revenus', t.revenus ? plus(t.revenus) : 'aucun', t.revenus ? 'plus' : 'doux'),
-      ligneChiffre('Dépenses', eur(t.depenses)),
-      courant && bl.totalVenir ? ligneChiffre('Charges à venir', eur(bl.totalVenir), 'doux') : '',
-      b ? ligneChiffre('Budget prévu', eur(b), 'doux') : '',
-      t.envies ? ligneChiffre('Mis de côté pour mes envies', eur(t.envies)) : ''
+      ligneChiffre('Revenus', t.revenus ? esc(plus(t.revenus)) : 'aucun', t.revenus ? 'plus' : 'doux'),
+      ligneDepenses(t),
+      courant && bl.totalVenir ? ligneChiffre('Charges à venir', esc(eur(bl.totalVenir)), 'doux') : '',
+      b ? ligneChiffre('Budget prévu', esc(eur(b)), 'doux') : ''
     ].join('');
     const objs = [];
     if (b) {
       const sousB = e.budget === 'sans' ? 'rien de noté ce mois-là'
-        : e.budget === 'ok' ? `${eur(t.depenses)} dépensés sur ${eur(b)}`
-        : e.budget === 'cours' ? `encore ${eur(bl.reste)} d'ici la fin du mois`
-        : `dépassé de ${eur(t.depenses + (courant ? bl.totalVenir : 0) - b)}`;
-      objs.push(ligneObjectif('Tenir mon budget', sousB, e.budget, ' data-a="onglet" data-v="budget"', courant && e.budget === 'non' ? 'DÉPASSÉ' : ''));
+        : e.budget === 'ok' ? esc(`${eur(t.depenses)} dépensés sur ${eur(b)}`)
+        : e.budget === 'cours' ? esc(`encore ${eur(bl.reste)} d'ici la fin du mois`)
+        : depasse(t.depenses + (courant ? bl.totalVenir : 0) - b);
+      objs.push(ligneObjectif('Tenir mon budget', sousB, e.budget, ' data-a="onglet" data-v="budget"', courant && e.budget === 'non' ? 'DÉPASSÉ' : '', { brut: true, rouge: e.budget === 'non' }));
     }
     if (e.v) {
-      const s = Math.max(0, t.solde);
-      const sousE = !t.revenus ? (courant ? 'note tes revenus du mois pour le savoir' : 'aucun revenu noté ce mois-là')
-        : e.epargne === 'ok' ? `${eur(t.solde)} épargnés` : e.epargne === 'cours' ? `${eur(s)} pour l'instant` : `${eur(s)} épargnés sur ${eur(e.v.montant)}`;
-      objs.push(ligneObjectif('Épargner ' + eur(e.v.montant), sousE, e.epargne, t.revenus ? ' data-a="visee"' : ` data-a="revenu" data-date="${dateDans(mo)}"`));
-    } else objs.push(ligneObjectif('Fixer mon épargne du mois', 'combien mettre de côté chaque mois', 'sans', ' data-a="visee"'));
+      const sousE = e.epargne === 'ok' ? `${eur(t.epargne)} mis de côté` : e.epargne === 'cours' ? (t.epargne ? `${eur(t.epargne)} pour l'instant` : 'note ce que tu mets de côté')
+        : e.epargne === 'non' ? `${eur(t.epargne)} mis de côté sur ${eur(e.v.montant)}` : 'rien de noté ce mois-là';
+      objs.push(ligneObjectif('Épargner ' + eur(e.v.montant), sousE, e.epargne, ' data-a="visee"'));
+    } else objs.push(ligneObjectif("Fixer mon objectif d'épargne", 'combien mettre de côté chaque mois', 'sans', ' data-a="visee"'));
     const avecB = bl.cats.filter(x => x.c.budget);
     if (avecB.length && t.actif) {
       const hors = avecB.filter(x => x.reste < 0);
       const et = hors.length ? 'non' : (courant ? 'cours' : 'ok');
-      const sousC = hors.length ? `dépassé : ${hors.map(x => x.c.nom).join(', ')}` : `les ${avecB.length} dans leur budget`;
-      objs.push(ligneObjectif('Chaque catégorie dans son budget', sousC, et, ' data-a="onglet" data-v="budget"', hors.length ? 'DÉPASSÉ' : ''));
+      const sousC = hors.length ? `<b>dépassé</b> : <span class="rouge">${esc(hors.map(x => x.c.nom).join(', '))}</span>` : esc(`les ${avecB.length} dans leur budget`);
+      objs.push(ligneObjectif('Chaque catégorie dans son budget', sousC, et, ' data-a="onglet" data-v="budget"', hors.length ? 'DÉPASSÉ' : '', { brut: true, rouge: hors.length > 0 }));
     }
     return `${carte}
       <div class="liste chiffres">${chiffres}</div>
@@ -643,12 +796,12 @@
     const tous = moisEntre(y + '-01', y + '-12');
     const dedans = mo => rang(mo) >= rang(prem) && rang(mo) <= rang(moA);
     const periode = tous.filter(dedans), tot = periode.map(totauxMois);
-    const T = { revenus: somme(tot.map(x => ({ montant: x.revenus }))), depenses: somme(tot.map(x => ({ montant: x.depenses }))) };
+    const T = { revenus: somme(tot.map(x => ({ montant: x.revenus }))), depenses: somme(tot.map(x => ({ montant: x.depenses }))), epargne: somme(tot.map(x => ({ montant: x.epargne }))) };
     T.solde = T.revenus - T.depenses;
     const minY = Number(prem.slice(0, 4)), maxY = Number(moA.slice(0, 4));
     const nav = `<div class="mois"><button class="fl${y <= minY ? ' off' : ''}" data-a="annee" data-v="-1" aria-label="Année précédente">‹</button><span class="script">${y}</span><button class="fl${y >= maxY ? ' off' : ''}" data-a="annee" data-v="1" aria-label="Année suivante">›</button></div>`;
     const sansRev = tot.filter(x => x.actif && !x.revenus).length;
-    const carte = carteEpargne(nav, T, 'EN ' + y, '', T.revenus && sansRev ? ` · ${sansRev} mois sans revenus notés` : '');
+    const carte = carteEpargne(nav, T, 'EN ' + y, '', T.revenus && sansRev ? ` · ${sansRev} mois sans revenus notés` : '', y === maxY ? auj() : y + '-12-31');
     const max = Math.max(1, ...tot.map(x => Math.max(x.revenus, x.depenses)));
     const graphe = tous.map((mo, i) => {
       const lettre = 'JFMAMJJASOND'[i], x = dedans(mo) ? totauxMois(mo) : null;
@@ -657,7 +810,7 @@
         <i class="r" style="height:${(x.revenus / max * 100).toFixed(1)}%"></i><i class="d" style="height:${(x.depenses / max * 100).toFixed(1)}%"></i></span><span class="m">${lettre}</span></button>`;
     }).join('');
     const lignes = tot.map(x => `<div class="mm" data-a="voir-mois" data-v="${x.mo}"><span class="nom">${esc(Maj(nomMois(x.mo)))}${x.mo === moA ? '<i>en cours</i>' : ''}</span>
-        <span class="c plus">${x.revenus ? plus(x.revenus) : '—'}</span><span class="c">${eur(x.depenses)}</span><span class="c s">${x.revenus ? eur(x.solde) : '—'}</span></div>`).reverse().join('');
+        <span class="c plus">${x.revenus ? esc(plus(x.revenus)) : '—'}</span><span class="c${x.revenus && x.depenses > x.revenus ? ' rouge' : ''}">${esc(eur(x.depenses))}</span><span class="c s">${x.epargne ? esc(eur(x.epargne)) : '—'}</span></div>`).reverse().join('');
     const c = comptes(periode.filter(mo => mo !== moA).map(etatsMois));
     return `${carte}
       <div class="graphe">${graphe}</div>
@@ -671,18 +824,19 @@
 
   function bilanGlobal() {
     const prem = premierMois(), moA = moisDe(auj()), mois = moisEntre(prem, moA), tot = mois.map(totauxMois);
-    const T = { revenus: somme(tot.map(x => ({ montant: x.revenus }))), depenses: somme(tot.map(x => ({ montant: x.depenses }))) };
+    const T = { revenus: somme(tot.map(x => ({ montant: x.revenus }))), depenses: somme(tot.map(x => ({ montant: x.depenses }))), epargne: somme(tot.map(x => ({ montant: x.epargne }))) };
     T.solde = T.revenus - T.depenses;
     const haut = `<div class="script">Depuis ${esc(nomMois(prem) + (autreAnnee(prem + '-01') ? ' ' + prem.slice(0, 4) : ''))}</div>`;
-    const carte = carteEpargne(haut, T, '', `en ${mois.length} mois, `);
-    const avecRev = tot.filter(x => x.revenus);
-    const moy = avecRev.length ? auEuro(avecRev.reduce((s, x) => s + x.solde, 0) / avecRev.length) : 0;
-    const meilleur = avecRev.slice().sort((a, b) => b.solde - a.solde)[0];
+    const carte = carteEpargne(haut, T, '', `en ${mois.length} mois, `, '', auj());
+    /* Épargne notée par elle : moyenne sur les mois tenus, meilleur mois */
+    const actifs = tot.filter(x => x.actif), avecEp = tot.filter(x => x.epargne);
+    const moy = actifs.length ? auEuro(T.epargne / actifs.length) : 0;
+    const meilleur = avecEp.slice().sort((a, b) => b.epargne - a.epargne)[0];
     const chiffres = [
-      ligneChiffre('Revenus', T.revenus ? plus(T.revenus) : 'aucun', T.revenus ? 'plus' : 'doux'),
-      ligneChiffre('Dépenses', eur(T.depenses)),
-      avecRev.length ? ligneChiffre('Épargne moyenne par mois', eur(moy)) : '',
-      meilleur ? ligneChiffre('Mon meilleur mois', eur(meilleur.solde), '', Maj(nomMois(meilleur.mo)) + (autreAnnee(meilleur.mo + '-01') ? ' ' + meilleur.mo.slice(0, 4) : '')) : ''
+      ligneChiffre('Revenus', T.revenus ? esc(plus(T.revenus)) : 'aucun', T.revenus ? 'plus' : 'doux'),
+      ligneDepenses(T),
+      avecEp.length ? ligneChiffre('Épargne moyenne par mois', esc(eur(moy)), 'bleu') : '',
+      meilleur ? ligneChiffre('Mon meilleur mois', esc(eur(meilleur.epargne)), 'bleu', Maj(nomMois(meilleur.mo)) + (autreAnnee(meilleur.mo + '-01') ? ' ' + meilleur.mo.slice(0, 4) : '')) : ''
     ].join('');
     const o = S.objectif;
     let grandObj;
@@ -692,7 +846,7 @@
       if (o.actuel >= o.cible) proj = 'Objectif atteint, bravo.';
       else if (moy > 0) {
         const fin = decale(moA, Math.ceil((o.cible - o.actuel) / moy)), ecart = rang(fin) - rang(moisDe(o.echeance));
-        proj = `Si tu y mets ton épargne moyenne (${eur(moy)} par mois), tu l'atteins vers ${nomMois(fin)} ${fin.slice(0, 4)}` + (ecart <= 0 ? ', avant ta date.' : `, ${ecart} mois après ta date.`);
+        proj = `Si tu y mets ton épargne moyenne (${eur(moy)} par mois), tu l'atteins vers ${nomMois(fin)} ${fin.slice(0, 4)}` + (ecart < 0 ? ', avant ta date.' : ecart === 0 ? ', juste à temps.' : `, ${ecart} mois après ta date.`);
       } else proj = `Il manque ${eur(o.cible - o.actuel)}, soit ${eur(parMois(o))} par mois.`;
       grandObj = `<div class="env gobj" data-a="onglet" data-v="plan"><div class="haut"><span class="nom">${esc(o.titre)}</span><span class="chiffre">${pctTxt(p)}</span></div>
         <div class="barre"><i style="width:${(p * 100).toFixed(1)}%"></i></div>
@@ -736,26 +890,25 @@
     const opts = type === 'depense' ? S.categories.map(c => ({ v: c.id, n: c.nom }))
       : type === 'revenu' ? SOURCES
       : S.envies.filter(e => e.verse < e.cible || (op && e.id === op.envie)).map(e => ({ v: e.id, n: e.nom }));
+    /* Épargne (Maëva, 22/12/2026) : un montant va sur l'épargne totale ; l'envie est facultative */
     let choix = op ? (type === 'depense' ? op.cat : type === 'revenu' ? op.source : op.envie) : null;
-    if (!op && type === 'epargne' && opts.length === 1) choix = opts[0].v;
     /* charge : la charge reconnue ; auto : le montant affiché est proposé (le clavier le remplace) */
     FS = { genre: 'montant', type, op, txt: op ? versTexte(op.montant) : '', choix, date: op ? op.date : (dateDefaut || auj()), charge: null, auto: false };
     const charges = (type === 'depense' && !op) ? chargesAPayer() : [];
     const rangCharges = charges.length ? `<div class="etiquette">DÉDUIRE UNE CHARGE</div><div class="charges"><div class="rang">${charges.map(x => `<button class="btn" data-a="charge-deduire" data-id="${x.p.id}">${esc(x.p.nom.toUpperCase())}<b>${esc(eur(x.p.montant))}</b></button>`).join('')}</div></div>` : '';
-    const titre = { depense: op ? 'Ma dépense' : 'Nouvelle dépense', revenu: op ? 'Mon revenu' : 'Nouveau revenu', epargne: 'Mettre de côté' }[type];
-    const etiq = { depense: 'CATÉGORIE, SI TU VEUX', revenu: 'TYPE', epargne: 'POUR QUELLE ENVIE' }[type];
-    const note = type !== 'epargne' ? `<label class="champ"><span class="k">${type === 'depense' ? "C'EST QUOI" : 'NOTE'}</span><input class="v" id="m-note" maxlength="60" placeholder="${type === 'depense' ? 'café, courses, vernis…' : 'facultatif'}" autocomplete="off" value="${esc(op ? op.note || '' : '')}"></label>` : '';
+    const titre = { depense: op ? 'Ma dépense' : 'Nouvelle dépense', revenu: op ? 'Mon revenu' : 'Nouveau revenu', epargne: op ? 'Mon épargne' : 'Mettre de côté' }[type];
+    const etiq = { depense: 'CATÉGORIE, SI TU VEUX', revenu: 'TYPE', epargne: 'POUR UNE ENVIE, SI TU VEUX' }[type];
+    const note = `<label class="champ"><span class="k">${type === 'depense' ? "C'EST QUOI" : 'NOTE'}</span><input class="v" id="m-note" maxlength="60" placeholder="${type === 'depense' ? 'café, courses, vernis…' : type === 'epargne' ? 'livret, compte épargne…' : 'facultatif'}" autocomplete="off" value="${esc(op ? op.note || '' : '')}"></label>`;
     const touches = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'eff']
       .map(t => `<button data-a="touche" data-v="${t}"${t === 'eff' ? ' class="eff" aria-label="Effacer"' : ''}>${t === 'eff' ? EFFACER : t}</button>`).join('');
-    ouvrirFeuille(`<div class="saisie${charges.length ? ' avec-charges' : ''}">
+    ouvrirFeuille(`<div class="saisie saisie-${type}${charges.length ? ' avec-charges' : ''}">
       <div class="tete"><button class="fermer" data-a="fermer" aria-label="Fermer">${CROIX}</button><div class="script">${titre}</div></div>
       <div class="carte"><div class="in"><div class="montant" id="m-aff"></div>
         <div class="sous ligne-date"><label class="date"><span id="m-date-txt"></span><input type="date" id="m-date" value="${FS.date}"></label><span id="m-prevu"></span></div></div></div>
       ${rangCharges}
       ${type === 'depense' ? note : ''}
-      ${opts.length ? `<div class="etiquette" id="m-etiq">${etiq}</div><div class="boutons choix">${opts.map(o => `<button class="btn ${choix === o.v ? 'plein' : 'gris'}" data-a="m-choix" data-v="${esc(o.v)}">${esc(o.n.toUpperCase())}</button>`).join('')}</div>`
-        : (type === 'epargne' ? '<p class="vide">Ajoute d\'abord une envie dans l\'onglet Épargne.</p>' : '')}
-      ${type === 'revenu' ? note : ''}
+      ${opts.length ? `<div class="etiquette" id="m-etiq">${etiq}</div><div class="boutons choix">${opts.map(o => `<button class="btn ${choix === o.v ? 'plein' : 'gris'}" data-a="m-choix" data-v="${esc(o.v)}">${esc(o.n.toUpperCase())}</button>`).join('')}</div>` : ''}
+      ${type !== 'depense' ? note : ''}
       <div class="boutons valider"><button class="btn plein" data-a="m-ok">ENREGISTRER</button>${op ? '<button class="btn gris" data-a="m-suppr">SUPPRIMER</button>' : ''}</div>
       <div class="clavier">${touches}</div>
     </div>`);
@@ -827,16 +980,15 @@
     const c = centimes(FS.txt);
     if (!c) { secouer('#m-aff'); return; }
     /* La catégorie d'une dépense est facultative (Maëva, 22/12/2026) : sans elle, la dépense va dans « Autres ». */
-    if (FS.type === 'epargne' && !FS.choix) { if ($$('#feuille [data-a="m-choix"]').length) secouer('#m-etiq'); return; }
     const noteEl = $('#m-note'); const note = noteEl ? noteEl.value.trim() : '';
     const date = FS.date || auj(), type = FS.type, op = FS.op;
     if (type === 'epargne') {
-      const e = S.envies.find(x => x.id === FS.choix);
-      if (op) { const ancienne = S.envies.find(x => x.id === op.envie); if (ancienne) ancienne.verse = Math.max(0, ancienne.verse - op.montant); Object.assign(op, { montant: c, envie: e.id, date }); }
-      else S.operations.push({ id: nouvelId(), cree: Date.now(), type: 'epargne', montant: c, envie: e.id, date });
-      e.verse += c;
+      const e = FS.choix ? S.envies.find(x => x.id === FS.choix) : null;
+      if (op) { const ancienne = S.envies.find(x => x.id === op.envie); if (ancienne) ancienne.verse = Math.max(0, ancienne.verse - op.montant); Object.assign(op, { montant: c, envie: e ? e.id : null, note, date }); }
+      else S.operations.push({ id: nouvelId(), cree: Date.now(), type: 'epargne', montant: c, envie: e ? e.id : null, note, date });
+      if (e) e.verse += c;
       sauver(); fermerFeuille(); rendre();
-      message(e.verse >= e.cible ? `${e.nom} : c'est atteint. Bravo !` : `Il manque ${eur(e.cible - e.verse)} pour ${e.nom}.`);
+      message(e ? (e.verse >= e.cible ? `${e.nom} : c'est atteint. Bravo !` : `Il manque ${eur(e.cible - e.verse)} pour ${e.nom}.`) : `${eur(c)} mis de côté. Bravo.`);
       return;
     }
     const champ = type === 'depense' ? { cat: FS.choix || null } : { source: FS.choix || 'autre' };
@@ -911,18 +1063,28 @@
     if (o.merci) message(o.merci);
   }
 
-  function feuilleCategorie(cid) {
+  /* nomLibre : une ligne sans catégorie (« Disney ») qui reçoit un budget ; ses dépenses et charges du même nom s'y rangent */
+  function feuilleCategorie(cid, nomLibre) {
     const c = catDe(cid);
     feuilleForm({
       titre: c ? 'Ma catégorie' : 'Nouvelle catégorie',
+      intro: nomLibre ? `Donne un budget à « ${nomLibre} » : ses dépenses s'y rangent, et tu vois tout de suite si tu le dépasses.` : '',
       champs: [
-        { k: 'nom', label: 'NOM', type: 'texte', valeur: c ? c.nom : '', placeholder: 'Shopping', max: 28 },
+        { k: 'nom', label: 'NOM', type: 'texte', valeur: c ? c.nom : (nomLibre || ''), placeholder: 'Shopping', max: 28 },
         { k: 'budget', label: 'PAR MOIS', type: 'montant', valeur: c ? c.budget : null, placeholder: '0 €' }
       ],
       ok: v => {
         if (!v.nom) return 'Donne-lui un nom.';
         const b = centimes(v.budget); if (b == null && v.budget) return 'Le montant ne se lit pas.';
-        if (c) { c.nom = v.nom; c.budget = b || 0; } else S.categories.push({ id: nouvelId(), nom: v.nom, budget: b || 0 });
+        if (c) { c.nom = v.nom; c.budget = b || 0; } else {
+          const nc = { id: nouvelId(), nom: v.nom, budget: b || 0 };
+          S.categories.push(nc);
+          if (nomLibre) {
+            const k = simple(nomLibre) || 'autres', meme = s => (simple(s) || 'autres') === k;
+            S.operations.forEach(o => { if (o.type === 'depense' && o.cat !== nc.id && !catDe(o.cat) && meme(o.note)) o.cat = nc.id; });
+            S.prelevements.forEach(p => { if (p.cat !== nc.id && !catDe(p.cat) && meme(p.nom)) p.cat = nc.id; });
+          }
+        }
         sauver();
       },
       supprimer: c ? () => { S.categories = S.categories.filter(x => x !== c); sauver(); } : null,
@@ -989,7 +1151,7 @@
   function feuilleVisee() {
     const o = S.objectif, conseil = (o && o.actuel < o.cible) ? parMois(o) : 0;
     feuilleForm({
-      titre: 'Mon épargne du mois',
+      titre: "Objectif d'épargne",
       intro: 'Ce que tu veux mettre de côté chaque mois.' + (conseil ? ` Pour ton grand objectif, il faut ${eur(conseil)} par mois.` : ''),
       champs: [{ k: 'visee', label: 'PAR MOIS', type: 'montant', valeur: S.epargneVisee, placeholder: conseil ? versTexte(conseil) + ' €' : '0 €' }],
       ok: v => {
@@ -997,7 +1159,46 @@
         if (m == null && v.visee) return 'Le montant ne se lit pas.';
         S.epargneVisee = m || null; sauver();
       },
-      merci: 'Ton épargne du mois est notée.'
+      merci: "Ton objectif d'épargne est noté."
+    });
+  }
+  /* Prévoir : revenus ou épargne prévus d'un mois à venir (vide = revenir au montant habituel) */
+  function feuillePrevu(mo, k) {
+    const r = prevuRef(mo, k), p = S.prevus[mo] || {}, rev = k === 'revenus';
+    feuilleForm({
+      titre: rev ? 'Revenus prévus' : 'Épargne prévue',
+      intro: `Pour ${nomMois(mo)} ${mo.slice(0, 4)}. Les mois suivants reprennent ce montant, sauf si tu en notes un autre.`,
+      champs: [{ k: 'm', label: rev ? 'REVENUS PRÉVUS' : 'ÉPARGNE PRÉVUE', type: 'montant', valeur: p[k] != null ? p[k] : (r.montant || null), placeholder: '0 €' }],
+      ok: v => {
+        const c = centimes(v.m);
+        if (c == null && v.m) return 'Le montant ne se lit pas.';
+        const q = S.prevus[mo] || (S.prevus[mo] = {});
+        if (c == null) delete q[k]; else q[k] = c;
+        if (!Object.keys(q).length) delete S.prevus[mo];
+        sauver();
+      },
+      merci: rev ? 'Tes revenus prévus sont notés.' : 'Ton épargne prévue est notée.'
+    });
+  }
+  function feuillePrevue(id, mo) {
+    const x = S.prevues.find(y => y.id === id), m = x ? x.mo : mo;
+    if (!m) return;
+    feuilleForm({
+      titre: x ? 'Dépense prévue' : 'Nouvelle prévision',
+      intro: `En ${nomMois(m)} ${m.slice(0, 4)}, en plus de ton budget de chaque mois.`,
+      champs: [
+        { k: 'nom', label: "C'EST QUOI", type: 'texte', valeur: x ? x.nom : '', placeholder: 'Anniversaire de maman', max: 40 },
+        { k: 'montant', label: 'MONTANT', type: 'montant', valeur: x ? x.montant : null, placeholder: '0 €' }
+      ],
+      ok: v => {
+        if (!v.nom) return "Écris ce que c'est.";
+        const c = centimes(v.montant); if (!c) return 'Indique le montant.';
+        if (x) Object.assign(x, { nom: v.nom, montant: c }); else S.prevues.push({ id: nouvelId(), mo: m, nom: v.nom, montant: c });
+        sauver();
+      },
+      supprimer: x ? () => { S.prevues = S.prevues.filter(y => y !== x); sauver(); } : null,
+      supprTexte: x ? `Supprimer « ${x.nom} » de tes prévisions ?` : '',
+      merci: x ? '' : "C'est prévu."
     });
   }
   function feuillePas(pid) {
@@ -1238,8 +1439,24 @@
     const el = ev.target.closest('[data-a]'); if (!el) return;
     const a = el.dataset.a, v = el.dataset.v, id = el.dataset.id;
     switch (a) {
-      case 'onglet': V.onglet = v; if (v === 'budget' || v === 'carnet') { /* garde le mois choisi */ } window.scrollTo(0, 0); rendre(); break;
-      case 'mois': { const nm = decale(V.mois, Number(v)); if (rang(nm) <= rang(moisDe(auj()))) { V.mois = nm; rendre(); } break; }
+      case 'onglet': V.onglet = v; V.prevoir = null; window.scrollTo(0, 0); rendre(); break;
+      case 'mois': {
+        const cur = moisDe(auj());
+        /* Budget : après le mois en cours, la flèche › ouvre « Prévoir » (12 mois au plus) */
+        if (V.onglet === 'budget' && (V.prevoir || (V.mois === cur && Number(v) > 0))) {
+          const pm = decale(V.prevoir || cur, Number(v));
+          if (rang(pm) <= rang(cur)) { V.prevoir = null; V.mois = cur; } else if (rang(pm) <= rang(cur) + 12) V.prevoir = pm; else break;
+          window.scrollTo(0, 0); rendre(); break;
+        }
+        const nm = decale(V.mois, Number(v)); if (rang(nm) <= rang(cur)) { V.mois = nm; rendre(); } break;
+      }
+      case 'prevoir': V.onglet = 'budget'; V.mois = moisDe(auj()); V.prevoir = v || decale(moisDe(auj()), 1); window.scrollTo(0, 0); rendre(); break;
+      case 'prevu': feuillePrevu(V.prevoir, v); break;
+      case 'prevue': feuillePrevue(id); break;
+      case 'prevue-nouvelle': feuillePrevue(null, V.prevoir); break;
+      case 'categorie-libre': feuilleCategorie(null, v); break;
+      case 'voir-revenus': V.onglet = 'carnet'; V.filtre = 'revenus'; V.prevoir = null; window.scrollTo(0, 0); rendre(); break;
+      case 'suggestion-ok': S.epargneVisee = Number(v) || null; sauver(); rendre(); message("C'est ton objectif d'épargne."); break;
       case 'filtre': V.filtre = v; rendre(); break;
       case 'vue': V.vue = v; window.scrollTo(0, 0); rendre(); break;
       case 'annee': { const y = V.annee + Number(v); if (y >= Number(premierMois().slice(0, 4)) && y <= Number(auj().slice(0, 4))) { V.annee = y; rendre(); } break; }
@@ -1247,7 +1464,7 @@
       case 'visee': feuilleVisee(); break;
       case 'depense': feuilleMontant('depense', null, el.dataset.date); break;
       case 'revenu': feuilleMontant('revenu', null, el.dataset.date); break;
-      case 'verser': feuilleMontant('epargne'); break;
+      case 'verser': feuilleMontant('epargne', null, el.dataset.date); break;
       case 'avenir': feuilleAVenir(); break;
       case 'reglages': feuilleReglages(); break;
       case 'ajuster': feuilleAjuster(); break;
@@ -1346,6 +1563,7 @@
     if (/^\d{4}-\d{2}$/.test(P.get('mois') || '')) V.mois = P.get('mois');
     if (/^\d{4}-\d{2}-\d{2}$/.test(P.get('semaine') || '')) V.semaine = lundi(P.get('semaine'));
     if (e === 'ouverture') { ouverture(); return; }
+    if (e === 'prevoir') { V.onglet = 'budget'; V.mois = moisDe(auj()); V.prevoir = /^\d{4}-\d{2}$/.test(P.get('mois') || '') ? P.get('mois') : decale(moisDe(auj()), 1); rendre(); return; }
     if (/^depart[123]$/.test(e)) {
       miseEnRoute(Number(e.slice(-1)));
       if (e === 'depart2') { ['800', '300', '120', '80', '', ''].forEach((m, i) => { MR.cats[i].montant = m; }); rendreMR(); }
