@@ -41,6 +41,9 @@ body.sans-onglets .page { min-height:calc(100dvh - var(--haut) - var(--bas)); }
 /* Chiffres plus lisibles (22/12/2026) : même police, sa version « petite taille » (opsz bas = traits fins plus épais) et un peu plus de corps */
 .chiffre { font-family:'Bodoni Moda', serif; font-size:19px; font-variation-settings:'opsz' 11; font-weight:500; white-space:nowrap; }
 .chiffre.plus, .chiffre.bleu, .montant.bleu, .bleu { color:var(--bleu); }
+/* Règle des couleurs (Maëva, 22/12/2026 à 20 h 45) : rouge = dépassement ; bleu = argent vraiment ajouté (plus de 0 €) ;
+   tout le reste (montant prévu, suggéré, ou 0 €) garde le bordeaux d'origine */
+.chiffre.bx, .mm .c.bx { color:var(--bx); }
 .chiffre.doux { color:var(--mute); }
 .barre i.bleu { background:var(--bleu); }
 .petit .depasse .chiffre { font-size:15px; }
@@ -69,6 +72,9 @@ body.sans-onglets .page { min-height:calc(100dvh - var(--haut) - var(--bas)); }
 .carte .montant { margin-top:14px; }
 .montant { font-family:'Bodoni Moda', serif; font-weight:500; font-size:72px; line-height:.9; color:var(--bx);
            font-variation-settings:'opsz' 24; letter-spacing:-1px; white-space:nowrap; }
+/* Montants masqués (Maëva, 22/12/2026) : 3 symboles chics à la place du chiffre, centrés sur la ligne du grand montant */
+.montant .masque { display:inline-block; font-size:.42em; letter-spacing:.12em; line-height:2.1; vertical-align:middle; }
+.montant .masque.etoiles { font-size:.62em; letter-spacing:.14em; line-height:1.4; }
 .montant .eur { font-size:.46em; margin-left:8px; letter-spacing:0; font-variation-settings:'opsz' 14; font-weight:500; }
 
 /* Titre de section calligraphié */
@@ -101,10 +107,11 @@ body.sans-onglets .page { min-height:calc(100dvh - var(--haut) - var(--bas)); }
 .boutons.pile { flex-direction:column; align-items:center; gap:14px; margin-top:22px; }
 
 /* Barre du bas */
+/* 7 onglets depuis la rubrique Prévoir (22/12/2026) : marges réduites de 12 à 6 points pour garder de l'air entre les mots */
 .tabs { position:fixed; left:0; right:0; bottom:0; z-index:10; max-width:440px; margin:0 auto; background:#FFFFFF;
-        padding:0 12px var(--bas); display:flex; }
+        padding:0 6px var(--bas); display:flex; }
 .tabs::before { content:''; position:absolute; top:0; left:28px; right:28px; height:1px; background:var(--hair); }
-.tab { flex:1; height:var(--nav); padding-top:23px; display:flex; justify-content:center; align-items:flex-start; position:relative;
+.tab { flex:1 1 auto; height:var(--nav); padding-top:23px; display:flex; justify-content:center; align-items:flex-start; position:relative;
        font-size:10px; letter-spacing:.07em; padding-left:.07em; color:var(--ink); text-align:center; }
 .tab.actif { color:var(--bx); font-weight:500; }
 .tab.actif::after { content:''; position:absolute; left:50%; top:43px; width:4px; height:4px; border-radius:50%; background:var(--bx); transform:translateX(-50%); }
@@ -167,6 +174,20 @@ body.sans-onglets .page { min-height:calc(100dvh - var(--haut) - var(--bas)); }
 .prevoir .section { margin-top:32px; }
 .prevoir .section + .liste { margin-top:6px; }
 .mm.ici { background:rgba(176,141,87,.09); }
+/* Mon prévisionnel, rubrique à part (Maëva, 22/12/2026) : validation du mois, et « prévu ou réel » pour le mois en cours et les mois passés */
+.prevoir .note.toucher { margin-top:14px; }
+.prevoir .liste.pret { margin-top:26px; }
+.liste.pret .obj-l { border-top:1px solid var(--hair); padding:12px 0 11px; }
+.entete.trois, .m3 { display:grid; grid-template-columns:1fr 88px 88px; column-gap:6px; }
+.entete.trois span:not(:first-child) { text-align:right; }
+.entete.trois { letter-spacing:.12em; }
+.m3 { align-items:baseline; padding:11px 0 10px; border-bottom:1px solid var(--hair); }
+.m3 .nom { font-size:15px; }
+.m3 .c { text-align:right; font-family:'Bodoni Moda', serif; font-size:16px; font-variation-settings:'opsz' 11; font-weight:500; white-space:nowrap; color:var(--bx); }
+.m3 .c.reel { color:var(--ink); font-weight:700; }
+.m3 .c.bleu { color:var(--bleu); }
+.realise .section { margin-top:32px; }
+.realise .section + .liste { margin-top:6px; }
 
 /* Épargne */
 .epargne .section { margin-top:30px; }
