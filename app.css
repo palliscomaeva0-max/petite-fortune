@@ -1,0 +1,278 @@
+/* Petite Fortune : l'appli de Maëva (version 1, 22/12/2026).
+   Style « Plume classique » validé sur les maquettes : fond blanc pur, calligraphie Pinyon Script à l'encre noire,
+   cartes à double filet or, chiffres Bodoni Moda bordeaux, petites capitales Jost, petits boutons.
+   L'encre de la calligraphie se règle ICI SEULEMENT : --encre (noir #141012 ; pour le bordeaux : var(--bx)). */
+:root { --bx:#4E0710; --ink:#1E1416; --mute:#8C8183; --or:#B08D57; --hair:#EFEAE8; --encre:#141012;
+        --haut:env(safe-area-inset-top, 0px); --bas:env(safe-area-inset-bottom, 0px); --nav:48px; }
+body.photo { --haut:54px; --bas:34px; }
+* { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html { background:#FFFFFF; -webkit-text-size-adjust:100%; text-size-adjust:100%; }
+body { font-family:'Jost', sans-serif; color:var(--ink); background:#FFFFFF; -webkit-font-smoothing:antialiased;
+       min-height:100vh; min-height:100dvh; overscroll-behavior-y:none; }
+button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; -webkit-user-select:none; user-select:none; text-align:inherit; }
+input, select { font:inherit; color:inherit; border-radius:0; }
+[hidden] { display:none !important; }
+[data-a] { cursor:pointer; }
+
+#app { max-width:440px; margin:0 auto; padding-top:var(--haut); padding-bottom:calc(var(--nav) + var(--bas)); }
+body.sans-onglets #app { padding-bottom:var(--bas); }
+.page { min-height:calc(100vh - var(--haut) - var(--nav) - var(--bas)); min-height:calc(100dvh - var(--haut) - var(--nav) - var(--bas));
+        display:flex; flex-direction:column; padding-bottom:26px; }
+body.sans-onglets .page { min-height:calc(100dvh - var(--haut) - var(--bas)); }
+
+/* Calligraphie et textes */
+.script { font-family:'Pinyon Script', cursive; color:var(--encre); font-weight:400; line-height:1.1; }
+.marque { text-align:center; font-size:9.5px; letter-spacing:.46em; padding-left:.46em; }
+.devise { text-align:center; font-family:'Bodoni Moda', serif; font-style:italic; font-size:13px; font-variation-settings:'opsz' 14; color:var(--mute); }
+.label { font-size:9.5px; letter-spacing:.36em; padding-left:.36em; }
+.sous { margin-top:12px; font-size:13px; font-weight:300; color:var(--mute); letter-spacing:.03em; }
+.petit { font-size:11px; font-weight:300; color:var(--mute); letter-spacing:.02em; }
+.chiffre { font-family:'Bodoni Moda', serif; font-size:19px; font-variation-settings:'opsz' 24; white-space:nowrap; }
+.chiffre.plus { color:var(--bx); }
+.chiffre.doux { color:var(--mute); }
+.alerte { color:var(--bx); }
+.vide { text-align:center; font-family:'Bodoni Moda', serif; font-style:italic; font-size:14px; font-variation-settings:'opsz' 14;
+        color:var(--mute); padding:18px 8px 6px; line-height:1.5; }
+.intro { margin:10px 40px 0; text-align:center; font-family:'Bodoni Moda', serif; font-style:italic; font-size:13.5px;
+         font-variation-settings:'opsz' 14; color:var(--mute); line-height:1.45; }
+.note { margin:22px 36px 0; text-align:center; font-size:11.5px; font-weight:300; color:var(--mute); line-height:1.55; letter-spacing:.02em; }
+
+/* En-tête d'une page : titre calligraphié, fermeture ou retour à gauche */
+.tete { margin-top:22px; position:relative; text-align:center; min-height:46px; }
+.tete .script { font-size:42px; }
+.tete .retour, .tete .fermer { position:absolute; left:18px; top:50%; transform:translateY(-50%); width:40px; height:40px;
+        display:flex; align-items:center; justify-content:center; }
+.tete .retour { font-size:24px; color:var(--mute); font-weight:300; }
+
+/* Carte à double filet or, comme un carton d'invitation */
+.carte { margin:24px 30px 0; border:1px solid var(--or); padding:4px; }
+.carte .in { border:1px solid rgba(176,141,87,.45); padding:20px 0 22px; text-align:center; }
+.carte .script { font-size:32px; }
+.carte .script + .label { margin-top:10px; }
+.carte .montant { margin-top:14px; }
+.montant { font-family:'Bodoni Moda', serif; font-weight:400; font-size:72px; line-height:.9; color:var(--bx);
+           font-variation-settings:'opsz' 48; letter-spacing:-1px; white-space:nowrap; }
+.montant .eur { font-size:.46em; margin-left:8px; letter-spacing:0; font-variation-settings:'opsz' 24; font-weight:500; }
+
+/* Titre de section calligraphié */
+.section { text-align:center; position:relative; }
+.section .script { font-size:28px; }
+.section .plus { position:absolute; right:20px; top:50%; transform:translateY(-50%); width:40px; height:40px; font-size:20px; font-weight:300; color:var(--mute);
+                 display:flex; align-items:center; justify-content:center; }
+
+/* Listes */
+.liste { margin:0 32px; }
+.entete { display:flex; justify-content:space-between; font-size:8.5px; letter-spacing:.3em; color:var(--mute); padding-bottom:4px; }
+.barre { height:1px; background:var(--hair); position:relative; }
+.barre i { position:absolute; left:0; top:-0.5px; height:2px; background:var(--or); border-radius:1px; }
+.barre i.alerte { background:var(--bx); }
+.op { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 0 11px; border-bottom:1px solid var(--hair); }
+.op .n { font-size:14px; }
+.op .petit { margin-top:2px; }
+.op .chiffre { font-size:17px; }
+.op.passe .n, .op.passe .chiffre { color:var(--mute); }
+
+/* Petits boutons */
+.boutons { display:flex; justify-content:center; gap:8px; flex-wrap:wrap; }
+.btn { position:relative; height:26px; padding:0 12px 0 calc(12px + .2em); border:1px solid var(--bx); border-radius:999px; display:inline-flex; align-items:center;
+       font-size:8.5px; letter-spacing:.2em; color:var(--bx); font-weight:500; white-space:nowrap; background:#FFFFFF; }
+.btn::after { content:''; position:absolute; inset:-9px -3px; }
+.btn.plein { background:var(--bx); color:#FFFFFF; }
+.btn.gris { border-color:#DCD5D3; color:var(--mute); font-weight:400; }
+.boutons.pile { flex-direction:column; align-items:center; gap:14px; margin-top:22px; }
+
+/* Barre du bas */
+.tabs { position:fixed; left:0; right:0; bottom:0; z-index:10; max-width:440px; margin:0 auto; background:#FFFFFF;
+        padding:0 12px var(--bas); display:flex; }
+.tabs::before { content:''; position:absolute; top:0; left:28px; right:28px; height:1px; background:var(--hair); }
+.tab { flex:1; height:var(--nav); padding-top:23px; display:flex; justify-content:center; align-items:flex-start; position:relative;
+       font-size:9px; letter-spacing:.2em; padding-left:.2em; color:var(--ink); text-align:center; }
+.tab.actif { color:var(--bx); font-weight:500; }
+.tab.actif::after { content:''; position:absolute; left:50%; top:43px; width:4px; height:4px; border-radius:50%; background:var(--bx); transform:translateX(-50%); }
+
+/* Accueil */
+.marque-ligne { position:relative; margin-top:24px; }
+.points { position:absolute; right:16px; top:50%; transform:translateY(-50%); width:40px; height:36px; display:flex; align-items:center; justify-content:center; gap:3px; }
+.points i { width:3px; height:3px; border-radius:50%; background:var(--mute); }
+.hello { margin-top:8px; text-align:center; font-size:44px; padding:0 20px; overflow-wrap:anywhere; }
+.accueil .devise { margin-top:12px; }
+.accueil .carte { margin-top:28px; }
+.accueil .carte .in { padding:20px 0 24px; }
+.accueil .carte .script { font-size:34px; }
+.accueil .carte .montant { font-size:88px; }
+.boutons.accueil { margin-top:24px; }
+.envie { margin:40px 32px 0; display:block; }
+.envie .haut, .env .haut { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
+.envie .haut { margin-top:10px; }
+.envie .nom, .env .nom { font-family:'Bodoni Moda', serif; font-style:italic; font-size:19px; font-variation-settings:'opsz' 24; }
+.envie .barre { margin-top:11px; }
+.envie .bas, .env .bas { display:flex; justify-content:space-between; margin-top:9px; }
+.envie.vide-envie .boutons { margin-top:12px; }
+.phrase { margin:auto 34px 0; padding-top:30px; text-align:center; }
+.phrase .k { font-size:8px; letter-spacing:.34em; padding-left:.34em; color:var(--mute); }
+.phrase .q { margin-top:9px; font-family:'Bodoni Moda', serif; font-style:italic; font-size:14px; line-height:1.45; font-variation-settings:'opsz' 14;
+             color:var(--ink); text-wrap:balance; }
+.phrase .auteur { margin-top:6px; font-size:8px; letter-spacing:.3em; padding-left:.3em; color:var(--mute); text-transform:uppercase; }
+
+/* Budget */
+.mois { display:flex; justify-content:center; align-items:center; gap:8px; }
+.mois .fl { width:36px; height:36px; font-size:17px; color:var(--mute); font-weight:300; display:flex; align-items:center; justify-content:center; }
+.fl.off, .mois-petit .off { opacity:.25; pointer-events:none; }
+.budget .carte .montant { font-size:64px; }
+.budget .liste { margin-top:30px; }
+.ligne { padding-top:16px; }
+.ligne .haut { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
+.cat { font-size:14px; display:flex; align-items:center; gap:8px; }
+.point { width:5px; height:5px; border-radius:50%; background:var(--bx); }
+.ligne .barre { margin-top:9px; }
+.budget .boutons { margin-top:30px; }
+.liste.revenus { margin-top:30px; }
+
+/* Épargne */
+.epargne .section { margin-top:30px; }
+.epargne .liste { margin-top:2px; }
+.env { padding-top:16px; }
+.env .haut { margin-bottom:11px; }
+.epargne .boutons { margin-top:32px; }
+
+/* Carnet */
+.mois-petit { display:flex; justify-content:center; align-items:center; gap:6px; margin-top:4px; font-size:9px; letter-spacing:.3em; color:var(--mute); }
+.mois-petit button { width:32px; height:30px; font-size:15px; font-weight:300; color:var(--mute); letter-spacing:0; }
+.filtres { margin-top:12px; }
+.carnet .liste { margin-top:30px; }
+.jour { margin-top:26px; }
+.jour:first-child { margin-top:0; }
+.jour .entete span:last-child { letter-spacing:.08em; }
+
+/* Plan */
+.plan .devise { margin-top:4px; }
+.plan .carte { margin-top:20px; }
+.plan .carte .in { padding:18px 0 18px; }
+.obj { margin-top:10px; font-family:'Bodoni Moda', serif; font-style:italic; font-size:22px; font-variation-settings:'opsz' 28; padding:0 14px; }
+.obj.doux { font-size:16px; color:var(--mute); }
+.plan .carte .barre { margin:14px 30px 0; }
+.plan .carte .bas { display:flex; justify-content:space-between; margin:9px 30px 0; }
+.plan .carte .sous { margin-top:10px; }
+.plan .carte .sous b { font-weight:400; color:var(--bx); }
+.plan .section { margin-top:16px; }
+.pas { display:flex; align-items:center; gap:14px; padding:7px 0; border-bottom:1px solid var(--hair); }
+.rond { position:relative; width:17px; height:17px; flex:none; border:1px solid var(--or); border-radius:50%; display:flex; align-items:center; justify-content:center; }
+.rond::after { content:''; position:absolute; inset:-12px; }
+.pas.fait .rond { background:var(--bx); border-color:var(--bx); }
+.pas .txt { flex:1; padding:2px 0; }
+.pas .n { font-size:14px; }
+.pas .petit { margin-top:1px; }
+.regle { display:grid; grid-template-columns:54px 1fr; align-items:baseline; row-gap:2px; padding:7px 0; border-bottom:1px solid var(--hair); }
+.regle .k { font-size:8.5px; letter-spacing:.3em; color:var(--mute); }
+.regle .v { font-family:'Bodoni Moda', serif; font-style:italic; font-size:15px; font-variation-settings:'opsz' 18; }
+
+/* Feuilles (saisies, réglages, À venir) */
+.feuille { position:fixed; inset:0; z-index:30; background:#FFFFFF; overflow-y:auto; -webkit-overflow-scrolling:touch;
+           transform:translateY(100%); transition:transform .32s cubic-bezier(.2,.8,.2,1); }
+.feuille.ouverte { transform:none; }
+body.photo .feuille { transition:none; }
+.feuille-in { max-width:440px; margin:0 auto; min-height:100%; padding-top:var(--haut); padding-bottom:calc(var(--bas) + 18px); display:flex; flex-direction:column; }
+.feuille .tete { padding:0 52px; }
+.feuille .tete .script { font-size:36px; }
+.feuille .tete .script.long { font-size:30px; }
+.feuille .liste.avenir { margin-top:32px; }
+.feuille .liste.avenir .op { padding:14px 0 13px; }
+.feuille .entete.deja { margin-top:26px; }
+.feuille .boutons.bas-liste { margin-top:32px; }
+.form { margin-top:22px; }
+.champ { margin:0 32px; padding:12px 0 10px; border-bottom:1px solid var(--hair); display:flex; justify-content:space-between; align-items:baseline; gap:14px; }
+.champ .k { font-size:8.5px; letter-spacing:.3em; color:var(--mute); white-space:nowrap; }
+.champ .v { flex:1; min-width:0; border:0; outline:0; background:transparent; text-align:right; font-size:16px; padding:0; color:var(--ink); -webkit-appearance:none; appearance:none; }
+.champ .v.chiffre { font-size:18px; }
+.champ .v::placeholder { color:#CFC7C8; }
+.champ input[type=date] { min-height:24px; }
+.champ input[type=date]::-webkit-date-and-time-value { text-align:right; }
+.form .etiquette { margin-top:26px; }
+.form .choix { margin-top:12px; padding:0 30px; row-gap:9px; }
+.erreur { min-height:16px; margin:16px 32px 0; text-align:center; font-size:12px; color:var(--bx); }
+.valider { margin-top:14px; }
+
+/* Saisie d'un montant (+ Dépense, + Revenu, Verser) */
+.saisie { flex:1; display:flex; flex-direction:column; }
+.saisie .tete .script { font-size:36px; }
+.saisie .carte { margin-top:24px; }
+.saisie .carte .in { padding:18px 0 18px; }
+.saisie .carte .montant { margin-top:0; font-size:60px; color:var(--ink); }
+.saisie .carte .montant.zero { color:#CFC7C8; }
+.saisie .date { display:inline-block; position:relative; }
+.saisie .date input { position:absolute; inset:0; width:100%; height:100%; opacity:0; border:0; }
+.etiquette { text-align:center; font-size:8.5px; letter-spacing:.3em; padding-left:.3em; color:var(--mute); }
+.saisie .etiquette { margin-top:30px; }
+.saisie .choix { margin-top:12px; padding:0 30px; row-gap:9px; }
+.saisie .champ { margin-top:26px; }
+.saisie .valider { margin-top:26px; }
+.clavier { margin:auto 40px 0; padding-top:22px; display:grid; grid-template-columns:repeat(3, 1fr); row-gap:14px; }
+.clavier button { text-align:center; font-family:'Bodoni Moda', serif; font-size:27px; font-variation-settings:'opsz' 36; line-height:44px; height:44px; color:var(--ink); }
+.clavier button.eff { display:flex; align-items:center; justify-content:center; }
+.clavier button:active { color:var(--bx); }
+
+/* Mise en route */
+.depart .marque { margin-top:24px; }
+.depart .tete { margin-top:16px; }
+.depart .form { margin-top:24px; }
+.ligne-mr { display:flex; align-items:baseline; gap:10px; margin:0 32px; padding:11px 0 9px; border-bottom:1px solid var(--hair); }
+.ligne-mr .nom, .prel-mr .nom { flex:1; min-width:0; border:0; outline:0; background:transparent; font-size:16px; padding:0; }
+.ligne-mr .mt, .prel-mr .mt { width:92px; text-align:right; border:0; outline:0; background:transparent; padding:0;
+          font-family:'Bodoni Moda', serif; font-size:18px; font-variation-settings:'opsz' 24; }
+.nom::placeholder, .mt::placeholder, .jour-in::placeholder { color:#CFC7C8; }
+.x { width:28px; height:28px; display:flex; align-items:center; justify-content:center; flex:none; }
+.prel-mr { margin:0 32px; padding:11px 0 8px; border-bottom:1px solid var(--hair); }
+.prel-mr .l1 { display:flex; align-items:baseline; gap:10px; }
+.prel-mr .l2 { display:flex; align-items:center; gap:8px; margin-top:4px; font-size:12px; font-weight:300; color:var(--mute); }
+.jour-in { width:34px; border:0; border-bottom:1px solid var(--hair); outline:0; background:transparent; text-align:center;
+           font-family:'Bodoni Moda', serif; font-size:16px; color:var(--ink); padding:0; }
+.prel-mr select { flex:1; min-width:0; border:0; outline:0; background:transparent; -webkit-appearance:none; appearance:none;
+                  text-align:right; text-align-last:right; font-size:16px; font-weight:300; color:var(--mute); padding:0; }
+.total-mr { display:flex; justify-content:space-between; margin:14px 32px 0; font-size:8.5px; letter-spacing:.3em; color:var(--mute); }
+.total-mr b { font-family:'Bodoni Moda', serif; font-size:17px; letter-spacing:0; font-weight:400; color:var(--bx); }
+.depart .ajout { margin-top:20px; }
+.depart .valider { margin-top:28px; }
+.etapes { margin-top:auto; padding-top:26px; text-align:center; font-size:8.5px; letter-spacing:.34em; padding-left:.34em; color:var(--mute); }
+
+/* Ouverture (écran bordeaux) */
+.ouverture { position:fixed; inset:0; z-index:80; background:var(--bx); color:#FFFFFF; transition:opacity .5s ease; }
+.ouverture.fondu { opacity:0; }
+.ouverture .cadre { position:absolute; top:calc(var(--haut) + 16px); bottom:calc(var(--bas) + 6px); left:22px; right:22px; border:1px solid var(--or); }
+.ouverture .cadre::after { content:''; position:absolute; top:4px; bottom:4px; left:4px; right:4px; border:1px solid rgba(176,141,87,.5); }
+.ouverture .logo { position:absolute; top:35.5%; left:0; right:0; text-align:center; }
+.ouverture .logo .script { color:#FFFFFF; font-size:62px; }
+.ouverture .logo .filet { width:34px; height:1px; background:var(--or); margin:22px auto 0; }
+.ouverture .logo .phrase-o { margin-top:22px; font-family:'Bodoni Moda', serif; font-style:italic; font-size:15px; font-variation-settings:'opsz' 18; opacity:.85; }
+.ouverture .bas { position:absolute; bottom:calc(var(--bas) + 84px); left:44px; right:44px; text-align:center; }
+.commencer { display:inline-flex; height:34px; align-items:center; padding:0 30px 0 calc(30px + .24em); background:#FFFFFF; color:var(--bx);
+             border-radius:999px; font-size:9.5px; letter-spacing:.24em; font-weight:500; }
+.lien { display:block; margin:18px auto 0; font-size:11.5px; font-weight:300; opacity:.75; letter-spacing:.02em; color:#FFFFFF; padding:6px 10px; text-align:center; }
+.installer { font-family:'Bodoni Moda', serif; font-style:italic; font-size:14px; line-height:1.55; font-variation-settings:'opsz' 14; opacity:.92; }
+
+/* Dialogue et petit message */
+.dialogue { position:fixed; inset:0; z-index:85; background:rgba(30,20,22,.28); display:flex; align-items:center; justify-content:center; padding:30px; }
+.dialogue .boite { background:#FFFFFF; border:1px solid var(--or); padding:4px; width:100%; max-width:330px; }
+.dialogue .in { border:1px solid rgba(176,141,87,.45); padding:26px 20px 22px; text-align:center; }
+.dialogue p { font-family:'Bodoni Moda', serif; font-style:italic; font-size:16px; line-height:1.45; font-variation-settings:'opsz' 18; margin-bottom:20px; }
+.message { position:fixed; left:50%; bottom:calc(var(--nav) + var(--bas) + 16px); z-index:86; transform:translate(-50%, 12px); opacity:0;
+           transition:opacity .25s, transform .25s; pointer-events:none; background:var(--bx); color:#FFFFFF; font-size:12px; letter-spacing:.02em;
+           padding:9px 18px; border-radius:999px; max-width:86%; text-align:center; }
+.message.vu { opacity:1; transform:translate(-50%, 0); }
+@keyframes secoue { 0%, 100% { transform:translateX(0); } 25% { transform:translateX(-6px); } 75% { transform:translateX(6px); } }
+.secoue { animation:secoue .28s 2; color:var(--bx) !important; }
+
+/* Repères des photos d'essai (jamais visibles sur le téléphone) */
+.faux-statut, .faux-home { display:none; }
+body.photo .faux-statut { display:flex; position:fixed; top:0; left:0; right:0; height:54px; z-index:90; padding:16px 28px 0 42px;
+                          justify-content:space-between; align-items:center; color:var(--ink); }
+body.photo.sur-ouverture .faux-statut { color:#FFFFFF; }
+.faux-statut .heure { font-family:'Segoe UI', sans-serif; font-weight:600; font-size:16px; letter-spacing:-.2px; }
+.faux-statut .icones { display:flex; gap:6px; align-items:center; }
+body.photo .faux-home { display:block; position:fixed; bottom:8px; left:50%; transform:translateX(-50%); width:134px; height:5px; border-radius:3px; background:var(--ink); z-index:90; }
+body.photo.sur-ouverture .faux-home { background:#FFFFFF; }
+/* Edge sans fenêtre garde une page d'au moins 480 points : on cale tout sur 390 points, la largeur d'un iPhone */
+body.photo { width:390px; overflow:hidden; }
+body.photo #app, body.photo .feuille-in { max-width:390px; margin-left:0; margin-right:0; }
+body.photo .tabs, body.photo .feuille, body.photo .ouverture, body.photo .dialogue, body.photo .faux-statut { right:auto; width:390px; margin:0; }
+body.photo .message, body.photo .faux-home { left:195px; }
+.bug { position:fixed; top:60px; left:10px; right:10px; z-index:999; background:#C00000; color:#FFFFFF; font:12px monospace; padding:8px; }

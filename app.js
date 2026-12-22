@@ -1,0 +1,933 @@
+/* Petite Fortune : l'appli de budget de Maëva (version 1, 22/12/2026).
+   Tout reste sur le téléphone (stockage local du navigateur) : rien n'est envoyé nulle part.
+   Montants en centimes (nombres entiers). Dates en texte AAAA-MM-JJ.
+   Paramètres d'essai, jamais enregistrés : ?demo (chiffres des maquettes) ou ?demo=vide, &jour=AAAA-MM-JJ, &photo&ecran=… */
+(() => {
+  'use strict';
+
+  const CLE = 'petite-fortune.v1';
+  const P = new URLSearchParams(location.search);
+  const PHOTO = P.has('photo');
+  const DEMO = P.has('demo') ? (P.get('demo') || 'maquettes') : null;
+  const VERSION = '1.0 du 22/12/2026';
+
+  const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+  const SOURCES = [{ v: 'salaire', n: 'Salaire' }, { v: 'prime', n: 'Prime' }, { v: 'remboursement', n: 'Remboursement' }, { v: 'autre', n: 'Autre' }];
+  const CATS_DEPART = ['Maison', 'Courses', 'Beauté & soins', 'Cafés & sorties', 'Shopping', 'Cadeaux'];
+  const ONGLETS = [['accueil', 'ACCUEIL'], ['budget', 'BUDGET'], ['epargne', 'ÉPARGNE'], ['carnet', 'CARNET'], ['plan', 'PLAN']];
+
+  /* Les phrases d'inspiration (documents/Projets/Petite Fortune - phrases d'inspiration). Une par jour, dans l'ordre. */
+  const PHRASES = [
+    { t: "Si tu fais ce que tu as toujours fait, tu obtiendras ce que tu as toujours obtenu." },
+    { t: "Le vrai chic, c'est un compte qui respire." },
+    { t: "Le luxe, c'est de ne rien devoir à personne." },
+    { t: "Tu n'as pas besoin de plus. Tu as besoin d'un plan." },
+    { t: "Un rêve devient un plan dès qu'il a une date." },
+    { t: "Une envie peut attendre 48 heures. Un rêve mérite une date." },
+    { t: "Ta rich girl era commence par une petite habitude." },
+    { t: "Le chic ne se compte pas en sacs, mais en mois d'avance." },
+    { t: "Ce que tu notes, tu le maîtrises." },
+    { t: "L'élégance, c'est choisir. Même ses dépenses." },
+    { t: "Méfie-toi des petites dépenses : une petite fuite coule un grand navire.", a: 'Benjamin Franklin' },
+    { t: "Dépenser moins, ce n'est pas se priver : c'est choisir mieux." },
+    { t: "Paie-toi d'abord, offre-toi ensuite." },
+    { t: "Aujourd'hui une décision, dans un an une liberté." },
+    { t: "Le calme financier est le plus bel accessoire." },
+    { t: "Moins d'achats, plus de choix." },
+    { t: "Ce n'est pas celui qui a peu qui est pauvre, mais celui qui désire davantage.", a: 'Sénèque' },
+    { t: "Une journée sans dépense, c'est une journée pour ton rêve." },
+    { t: "Ton futur toi te dit merci." },
+    { t: "Riche en calme, pas en tickets de caisse." },
+    { t: "Chaque euro mis de côté est une promesse tenue envers toi." }
+  ];
+  const DECALAGE = 2; // le 22/12/2026, la phrase du jour est la première de la liste
+
+  const NBSP = ' ', NNBSP = ' ';
+  const CROIX = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#8C8183" stroke-width="1.1" stroke-linecap="round"><path d="M1 1l12 12M13 1L1 13"/></svg>';
+  const CROIX_P = '<svg width="9" height="9" viewBox="0 0 14 14" fill="none" stroke="#8C8183" stroke-width="1.4" stroke-linecap="round"><path d="M1 1l12 12M13 1L1 13"/></svg>';
+  const EFFACER = '<svg width="26" height="18" viewBox="0 0 26 18" fill="none" stroke="#1E1416" stroke-width="1.1" stroke-linejoin="round"><path d="M8.5 1.5h15a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-15L1.5 9z"/><path d="M12.5 6l6 6M18.5 6l-6 6"/></svg>';
+  const COCHE = '<svg width="9" height="7" viewBox="0 0 9 7" fill="none" stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1 3.6l2.3 2.2L8 1"/></svg>';
+
+  /* ---------- Petits outils ---------- */
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const pad = n => String(n).padStart(2, '0');
+  const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const enDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const auj = () => { const j = P.get('jour'); return (j && /^\d{4}-\d{2}-\d{2}$/.test(j)) ? j : iso(new Date()); };
+  const moisDe = s => s.slice(0, 7);
+  const nbJours = mo => { const [y, m] = mo.split('-').map(Number); return new Date(y, m, 0).getDate(); };
+  const decale = (mo, n) => { let [y, m] = mo.split('-').map(Number); m += n; while (m > 12) { m -= 12; y++; } while (m < 1) { m += 12; y--; } return y + '-' + pad(m); };
+  const rang = mo => Number(mo.slice(0, 4)) * 12 + Number(mo.slice(5, 7));
+  const Maj = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const nomMois = mo => MOIS[Number(mo.slice(5, 7)) - 1];
+  const autreAnnee = s => s.slice(0, 4) !== auj().slice(0, 4);
+  const moisTitre = mo => Maj(nomMois(mo)) + (autreAnnee(mo) ? ' ' + mo.slice(0, 4) : '');
+  const jourTxt = j => (j === 1 ? '1er' : String(j));
+  const dateLongue = s => { const d = enDate(s); return JOURS[d.getDay()] + ' ' + jourTxt(d.getDate()) + ' ' + MOIS[d.getMonth()] + (autreAnnee(s) ? ' ' + s.slice(0, 4) : ''); };
+  const dateCourte = s => { const d = enDate(s); return jourTxt(d.getDate()) + ' ' + MOIS[d.getMonth()] + (autreAnnee(s) ? ' ' + s.slice(0, 4) : ''); };
+  const typo = s => String(s).replace(/ ([:;!?])/g, NBSP + '$1');
+  const ponct = (s, f) => { s = String(s || '').trim(); return /[.,;:!?…]$/.test(s) ? s : s + f; };
+  const nouvelId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+  /* Montants */
+  function euros(c, toujours) {
+    const neg = c < 0; c = Math.abs(Math.round(c));
+    const e = Math.floor(c / 100), ct = c % 100;
+    let s = String(e).replace(/\B(?=(\d{3})+(?!\d))/g, NNBSP);
+    if (toujours || ct) s += ',' + pad(ct);
+    return (neg ? '−' + NNBSP : '') + s;
+  }
+  const eur = (c, t) => euros(c, t) + NBSP + '€';
+  const grand = c => esc(euros(c)) + '<span class="eur">€</span>';
+  function centimes(txt) {
+    if (txt == null) return null;
+    const s = String(txt).replace(/[\s  €]/g, '').replace(',', '.');
+    if (s === '') return null;
+    const n = Number(s);
+    if (!isFinite(n) || n < 0) return null;
+    return Math.round(n * 100);
+  }
+  const versTexte = c => (c == null || c === 0) ? '' : euros(c).replace(/ /g, '');
+
+  /* ---------- Données ---------- */
+  function vide() {
+    return { v: 1, pret: false, prenom: '', depuis: null, categories: [], operations: [], prelevements: [], payes: {}, envies: [], objectif: null, pas: [], regles: [] };
+  }
+  function suggestionsPlan(s) {
+    s.pas = [
+      { id: nouvelId(), texte: 'Programmer un virement automatique vers mon épargne', quand: 'le jour de la paie', fait: false },
+      { id: nouvelId(), texte: 'Résilier un abonnement oublié', quand: 'cette semaine', fait: false },
+      { id: nouvelId(), texte: 'Une journée sans dépense par semaine', quand: 'chaque mercredi', fait: false }
+    ];
+    s.regles = [
+      { id: nouvelId(), si: 'un achat dépasse 50 €', alors: "j'attends 48 heures" },
+      { id: nouvelId(), si: 'je reçois une prime', alors: "j'en mets la moitié de côté" }
+    ];
+  }
+  function demo() {
+    const s = vide(); s.pret = true; s.prenom = 'Maëva'; s.depuis = '2026-12-01';
+    const cat = (nom, b) => ({ id: nouvelId(), nom, budget: b * 100 });
+    s.categories = [cat('Maison', 800), cat('Courses', 300), cat('Beauté & soins', 120), cat('Cafés & sorties', 80), cat('Cadeaux de Noël', 150)];
+    const [M, C, B, F, K] = s.categories.map(c => c.id);
+    let t = 0;
+    const d = (date, e, cid, note) => ({ id: nouvelId(), cree: ++t, type: 'depense', montant: Math.round(e * 100), cat: cid, note, date });
+    s.operations = [
+      d('2026-12-01', 520, M, 'Loyer'), d('2026-12-05', 58, M, 'Électricité'), d('2026-12-08', 42, M, 'Internet'),
+      d('2026-12-03', 61.3, C, 'Courses'), d('2026-12-12', 72.5, C, 'Courses'),
+      d('2026-12-09', 28, B, 'Shampoing'), d('2026-12-15', 25, B, 'Soin visage'),
+      d('2026-12-02', 4.2, F, 'Café'), d('2026-12-13', 25.5, F, 'Brunch'),
+      d('2026-12-14', 61.1, K, 'Écharpe pour maman'),
+      d('2026-12-21', 24, K, 'Bougie parfumée'), d('2026-12-21', 14.5, F, 'Déjeuner'),
+      d('2026-12-22', 3.8, F, 'Café crème'), d('2026-12-22', 46.2, C, 'Courses de la semaine'),
+      d('2026-12-22', 9.9, K, 'Livre de poche'), d('2026-12-22', 12, B, 'Vernis rose poudré'),
+      { id: nouvelId(), cree: ++t, type: 'revenu', montant: 182000, source: 'salaire', note: 'Salaire', date: '2026-12-01' },
+      { id: nouvelId(), cree: ++t, type: 'revenu', montant: 2000, source: 'remboursement', note: 'Remboursement', date: '2026-12-18' }
+    ];
+    s.prelevements = [
+      { id: nouvelId(), nom: 'Forfait téléphone', montant: 1500, jour: 24, cat: M, depuis: '2026-12-01' },
+      { id: nouvelId(), nom: 'Assurance habitation', montant: 1800, jour: 28, cat: M, depuis: '2026-12-01' },
+      { id: nouvelId(), nom: 'Salle de sport', montant: 2900, jour: 30, cat: M, depuis: '2026-12-01' }
+    ];
+    s.envies = [
+      { id: nouvelId(), nom: 'Week-end à Positano', cible: 90000, verse: 62000 },
+      { id: nouvelId(), nom: 'Parfum de niche', cible: 21000, verse: 14000 },
+      { id: nouvelId(), nom: 'Manteau en laine', cible: 45000, verse: 18000 }
+    ];
+    s.objectif = { titre: 'Un coussin de 3 000 €', cible: 300000, actuel: 120000, echeance: '2027-06-30' };
+    s.pas = [
+      { id: nouvelId(), texte: 'Virement automatique de 300 €', quand: 'le 2 de chaque mois', fait: true },
+      { id: nouvelId(), texte: 'Résilier un abonnement oublié', quand: 'avant le 10 janvier', fait: false },
+      { id: nouvelId(), texte: 'Une journée sans dépense par semaine', quand: 'chaque mercredi', fait: false }
+    ];
+    s.regles = [
+      { id: nouvelId(), si: 'un achat dépasse 50 €', alors: "j'attends 48 heures" },
+      { id: nouvelId(), si: 'je reçois une prime', alors: "j'en mets la moitié de côté" }
+    ];
+    return s;
+  }
+  function charger() {
+    if (DEMO) return DEMO === 'vide' ? vide() : demo();
+    try { const s = JSON.parse(localStorage.getItem(CLE) || 'null'); if (s && s.v === 1) return Object.assign(vide(), s); } catch (e) { /* données illisibles : on repart de zéro */ }
+    return vide();
+  }
+  function sauver() {
+    if (DEMO) return;
+    try { localStorage.setItem(CLE, JSON.stringify(S)); } catch (e) { message("Je n'arrive pas à enregistrer sur ce téléphone."); }
+  }
+
+  let S = charger();
+  const V = { onglet: 'accueil', mois: moisDe(auj()), filtre: 'tout' };
+  let FS = null;   // la feuille ouverte
+  let MR = null;   // la mise en route
+  let DLG = null;  // l'action du dialogue
+
+  /* ---------- Calculs ---------- */
+  const catDe = cid => S.categories.find(c => c.id === cid);
+  const datePrel = (p, mo) => mo + '-' + pad(Math.min(p.jour, nbJours(mo)));
+  const somme = arr => arr.reduce((t, o) => t + o.montant, 0);
+
+  /* Un prélèvement dont le jour est passé devient une dépense du carnet (une seule fois par mois). */
+  function appliquerPrelevements() {
+    const a = auj(), moA = moisDe(a); let change = false;
+    S.prelevements.forEach(p => {
+      let mo = moisDe(p.depuis), garde = 0;
+      while (rang(mo) <= rang(moA) && garde++ < 240) {
+        const dt = datePrel(p, mo);
+        if (dt >= p.depuis && dt <= a) {
+          const payes = S.payes[mo] || (S.payes[mo] = []);
+          if (!payes.includes(p.id)) {
+            S.operations.push({ id: nouvelId(), cree: Date.now(), type: 'depense', montant: p.montant, cat: p.cat, note: p.nom, date: dt, prel: p.id });
+            payes.push(p.id); change = true;
+          }
+        }
+        mo = decale(mo, 1);
+      }
+    });
+    if (change) sauver();
+    return change;
+  }
+  function aVenir(mo) {
+    const a = auj();
+    if (mo !== moisDe(a)) return [];
+    return S.prelevements.map(p => ({ p, date: datePrel(p, mo) }))
+      .filter(x => x.date > a && x.date >= x.p.depuis)
+      .sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
+  }
+  function bilan(mo) {
+    const budget = S.categories.reduce((t, c) => t + (c.budget || 0), 0);
+    const dep = S.operations.filter(o => o.type === 'depense' && moisDe(o.date) === mo);
+    const depense = somme(dep);
+    const venir = aVenir(mo);
+    const totalVenir = venir.reduce((t, x) => t + x.p.montant, 0);
+    const revenus = somme(S.operations.filter(o => o.type === 'revenu' && moisDe(o.date) === mo));
+    const reste = budget - depense - totalVenir;
+    const a = auj();
+    const jours = mo === moisDe(a) ? nbJours(mo) - Number(a.slice(8)) + 1 : 1;
+    const parJour = reste > 0 ? Math.floor(reste / jours / 100) * 100 : 0;
+    const cats = S.categories.map(c => {
+      const d = somme(dep.filter(o => o.cat === c.id));
+      const v = venir.filter(x => x.p.cat === c.id).reduce((t, x) => t + x.p.montant, 0);
+      const b = c.budget || 0;
+      return { c, depense: d, venir: v, reste: b - d - v, part: b ? (d + v) / b : (d + v > 0 ? 1 : 0) };
+    });
+    const autres = somme(dep.filter(o => !catDe(o.cat))) + venir.filter(x => !catDe(x.p.cat)).reduce((t, x) => t + x.p.montant, 0);
+    return { budget, depense, totalVenir, venir, revenus, reste, jours, parJour, cats, autres };
+  }
+  const pct = e => (e.cible > 0 ? Math.min(1, e.verse / e.cible) : 0);
+  const pctTxt = p => Math.round(p * 100) + NBSP + '%';
+  function prochaineEnvie() {
+    const ouvertes = S.envies.filter(e => e.verse < e.cible);
+    if (ouvertes.length) return ouvertes.slice().sort((a, b) => pct(b) - pct(a))[0];
+    return S.envies[S.envies.length - 1] || null;
+  }
+  function parMois(o) {
+    let n = rang(moisDe(o.echeance)) - rang(moisDe(auj()));
+    if (n < 1) n = 1;
+    return Math.ceil(Math.max(0, o.cible - o.actuel) / n / 100) * 100;
+  }
+  function phraseDuJour() {
+    const [y, m, d] = auj().split('-').map(Number);
+    const n = Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+    return PHRASES[(n + DECALAGE) % PHRASES.length];
+  }
+
+  /* ---------- Les 5 onglets ---------- */
+  function rendre() {
+    if (!S.pret) { if (MR) rendreMR(); return; }
+    montrerOnglets(true);
+    const f = { accueil: pageAccueil, budget: pageBudget, epargne: pageEpargne, carnet: pageCarnet, plan: pagePlan }[V.onglet] || pageAccueil;
+    $('#app').innerHTML = f();
+    $('#onglets').innerHTML = ONGLETS.map(([k, n]) => `<button class="tab${V.onglet === k ? ' actif' : ''}" data-a="onglet" data-v="${k}">${n}</button>`).join('');
+  }
+  function montrerOnglets(oui) { $('#onglets').hidden = !oui; document.body.classList.toggle('sans-onglets', !oui); }
+
+  function pageAccueil() {
+    const mo = moisDe(auj()), b = bilan(mo), e = prochaineEnvie(), ph = phraseDuJour();
+    let carte;
+    if (!b.budget) {
+      carte = `<div class="carte"><div class="in"><div class="script">${esc(moisTitre(mo))}</div><div class="label">TON BUDGET DU MOIS</div>
+        <div class="boutons" style="margin-top:18px"><button class="btn plein" data-a="ajuster">FIXER MON BUDGET</button></div></div></div>`;
+    } else if (b.reste >= 0) {
+      const sous = b.jours > 1 ? 'soit ' + eur(b.parJour) + ' par jour' : "c'est le dernier jour du mois";
+      carte = `<div class="carte" data-a="onglet" data-v="budget"><div class="in"><div class="script">${esc(moisTitre(mo))}</div><div class="label">TU PEUX ENCORE DÉPENSER</div>
+        <div class="montant">${grand(b.reste)}</div><div class="sous">${sous}</div></div></div>`;
+    } else {
+      carte = `<div class="carte" data-a="onglet" data-v="budget"><div class="in"><div class="script">${esc(moisTitre(mo))}</div><div class="label">BUDGET DÉPASSÉ DE</div>
+        <div class="montant">${grand(-b.reste)}</div><div class="sous">sur un budget de ${eur(b.budget)}</div></div></div>`;
+    }
+    const envie = e
+      ? `<div class="envie" data-a="onglet" data-v="epargne">
+          <div class="section"><div class="script">Ma prochaine envie</div></div>
+          <div class="haut"><span class="nom">${esc(e.nom)}</span><span class="chiffre">${pctTxt(pct(e))}</span></div>
+          <div class="barre"><i style="width:${(pct(e) * 100).toFixed(1)}%"></i></div>
+          <div class="bas"><span class="petit">${eur(e.verse)} sur ${eur(e.cible)}</span><span class="petit">${e.verse >= e.cible ? 'atteinte' : 'il manque ' + eur(e.cible - e.verse)}</span></div>
+        </div>`
+      : `<div class="envie vide-envie"><div class="section"><div class="script">Ma prochaine envie</div></div>
+          <div class="boutons"><button class="btn" data-a="envie-nouvelle">+ ENVIE</button></div></div>`;
+    const phrase = `<div class="phrase"><div class="k">LA PHRASE DU JOUR</div><div class="q">«${NBSP}${esc(typo(ph.t))}${NBSP}»</div>${ph.a ? `<div class="auteur">${esc(ph.a)}</div>` : ''}</div>`;
+    return `<section class="page accueil">
+      <div class="marque-ligne"><div class="marque">PETITE FORTUNE</div><button class="points" data-a="reglages" aria-label="Réglages"><i></i><i></i><i></i></button></div>
+      <div class="hello script">${S.prenom ? 'Bonjour ' + esc(S.prenom) : 'Bonjour'}</div>
+      <div class="devise">Suis le plan, pas l'humeur.</div>
+      ${carte}
+      <div class="boutons accueil"><button class="btn plein" data-a="depense">+ DÉPENSE</button><button class="btn" data-a="revenu">+ REVENU</button><button class="btn" data-a="avenir">À VENIR</button></div>
+      ${envie}
+      ${phrase}
+    </section>`;
+  }
+
+  function pageBudget() {
+    const mo = V.mois, b = bilan(mo), courant = mo === moisDe(auj());
+    const lignes = b.cats.map(x => {
+      const al = x.part >= 0.75;
+      return `<div class="ligne" data-a="categorie" data-id="${x.c.id}">
+        <div class="haut"><span class="cat">${esc(x.c.nom)}${al ? '<span class="point"></span>' : ''}</span><span class="chiffre${al ? ' alerte' : ''}">${eur(x.reste)}</span></div>
+        <div class="barre"><i class="${al ? 'alerte' : ''}" style="width:${Math.min(100, x.part * 100).toFixed(1)}%"></i></div></div>`;
+    }).join('');
+    const autres = b.autres ? `<div class="ligne"><div class="haut"><span class="cat">Autres</span><span class="petit">${eur(b.autres)} dépensés</span></div></div>` : '';
+    return `<section class="page budget">
+      <div class="tete"><div class="script">Mon budget</div></div>
+      <div class="carte"><div class="in">
+        <div class="mois"><button class="fl" data-a="mois" data-v="-1" aria-label="Mois précédent">‹</button><span class="script">${esc(moisTitre(mo))}</span><button class="fl${courant ? ' off' : ''}" data-a="mois" data-v="1" aria-label="Mois suivant">›</button></div>
+        <div class="label">${courant ? 'DÉPENSÉ CE MOIS-CI' : 'DÉPENSÉ CE MOIS-LÀ'}</div>
+        <div class="montant">${grand(b.depense)}</div>
+        <div class="sous">sur un budget de ${eur(b.budget)}</div>
+      </div></div>
+      <div class="liste">
+        <div class="entete"><span>CATÉGORIE</span><span>IL RESTE</span></div>
+        ${lignes || '<p class="vide">Aucune catégorie pour l\'instant.</p>'}${autres}
+      </div>
+      <div class="boutons"><button class="btn" data-a="categorie-nouvelle">+ CATÉGORIE</button><button class="btn" data-a="ajuster">AJUSTER</button></div>
+      ${b.revenus ? `<div class="liste revenus"><div class="entete"><span>REVENUS DU MOIS</span><span>+${NBSP}${eur(b.revenus, true)}</span></div></div>` : ''}
+    </section>`;
+  }
+
+  function pageEpargne() {
+    const total = S.envies.reduce((t, e) => t + e.verse, 0), n = S.envies.length;
+    const items = S.envies.map(e => `<div class="env" data-a="envie" data-id="${e.id}">
+        <div class="haut"><span class="nom">${esc(e.nom)}</span><span class="chiffre">${pctTxt(pct(e))}</span></div>
+        <div class="barre"><i style="width:${(pct(e) * 100).toFixed(1)}%"></i></div>
+        <div class="bas"><span class="petit">${eur(e.verse)} sur ${eur(e.cible)}</span><span class="petit">${e.verse >= e.cible ? 'atteinte, bravo' : 'il manque ' + eur(e.cible - e.verse)}</span></div>
+      </div>`).join('');
+    return `<section class="page epargne">
+      <div class="tete"><div class="script">Mon épargne</div></div>
+      <div class="carte"><div class="in"><div class="label">MIS DE CÔTÉ</div><div class="montant">${grand(total)}</div>
+        <div class="sous">${n ? 'pour ' + n + ' envie' + (n > 1 ? 's' : '') : "ta première envie t'attend"}</div></div></div>
+      <div class="section"><div class="script">Mes envies</div></div>
+      <div class="liste">${items || '<p class="vide">Un voyage, un parfum, un manteau : note ce qui te fait rêver.</p>'}</div>
+      <div class="boutons">${n ? '<button class="btn plein" data-a="verser">VERSER</button>' : ''}<button class="btn" data-a="envie-nouvelle">+ ENVIE</button></div>
+    </section>`;
+  }
+
+  function ligneOp(o) {
+    let n = o.note, sous;
+    if (o.type === 'depense') {
+      const c = catDe(o.cat); sous = c ? c.nom : 'Autres';
+      if (!n) n = sous;
+      if (o.prel) sous += ' · prélèvement';
+    } else if (o.type === 'revenu') {
+      const s = SOURCES.find(x => x.v === o.source);
+      sous = 'Revenu' + (s && s.v !== 'autre' && s.n !== n ? ' · ' + s.n : '');
+      if (!n) n = s ? s.n : 'Revenu';
+    } else {
+      const e = S.envies.find(x => x.id === o.envie);
+      n = e ? e.nom : 'Épargne'; sous = 'Mis de côté';
+    }
+    const m = o.type === 'revenu' ? '+' + NBSP + eur(o.montant, true) : eur(o.montant, true);
+    return `<div class="op" data-a="operation" data-id="${o.id}"><div><div class="n">${esc(n)}</div><div class="petit">${esc(sous)}</div></div><span class="chiffre${o.type === 'revenu' ? ' plus' : o.type === 'epargne' ? ' doux' : ''}">${m}</span></div>`;
+  }
+  function pageCarnet() {
+    const mo = V.mois, courant = mo === moisDe(auj()), a = auj();
+    const h = enDate(a); h.setDate(h.getDate() - 1); const hier = iso(h);
+    let ops = S.operations.filter(o => moisDe(o.date) === mo);
+    if (V.filtre === 'depenses') ops = ops.filter(o => o.type === 'depense');
+    else if (V.filtre === 'revenus') ops = ops.filter(o => o.type === 'revenu');
+    ops.sort((x, y) => (x.date < y.date ? 1 : x.date > y.date ? -1 : (y.cree || 0) - (x.cree || 0)));
+    const groupes = [];
+    ops.forEach(o => { let g = groupes[groupes.length - 1]; if (!g || g.date !== o.date) { g = { date: o.date, ops: [] }; groupes.push(g); } g.ops.push(o); });
+    const html = groupes.map(g => {
+      const dep = somme(g.ops.filter(o => o.type === 'depense')), rev = somme(g.ops.filter(o => o.type === 'revenu'));
+      const tot = dep ? eur(dep, true) : rev ? '+' + NBSP + eur(rev, true) : '';
+      const titre = g.date === a ? "AUJOURD'HUI" : g.date === hier ? 'HIER' : dateLongue(g.date).toUpperCase();
+      return `<div class="jour"><div class="entete"><span>${esc(titre)}</span><span>${tot}</span></div>${g.ops.map(ligneOp).join('')}</div>`;
+    }).join('');
+    const filtres = [['tout', 'TOUT'], ['depenses', 'DÉPENSES'], ['revenus', 'REVENUS']]
+      .map(([k, n]) => `<button class="btn${V.filtre === k ? '' : ' gris'}" data-a="filtre" data-v="${k}">${n}</button>`).join('');
+    return `<section class="page carnet">
+      <div class="tete"><div class="script">Mon carnet</div></div>
+      <div class="mois-petit"><button data-a="mois" data-v="-1" aria-label="Mois précédent">‹</button><span>${esc(moisTitre(mo).toUpperCase())}</span><button class="${courant ? 'off' : ''}" data-a="mois" data-v="1" aria-label="Mois suivant">›</button></div>
+      <div class="boutons filtres">${filtres}</div>
+      <div class="liste">${html || '<p class="vide">Rien de noté ce mois-ci.</p>'}</div>
+    </section>`;
+  }
+
+  function pagePlan() {
+    const o = S.objectif;
+    let carte;
+    if (o) {
+      const p = o.cible > 0 ? Math.min(1, o.actuel / o.cible) : 0;
+      const atteint = o.actuel >= o.cible;
+      carte = `<div class="carte" data-a="objectif"><div class="in"><div class="label">MON GRAND OBJECTIF</div><div class="obj">${esc(o.titre)}</div>
+        <div class="barre"><i style="width:${(p * 100).toFixed(1)}%"></i></div>
+        <div class="bas"><span class="petit">${eur(o.actuel)} déjà là</span><span class="petit">d'ici le ${esc(dateCourte(o.echeance))}</span></div>
+        <div class="sous">${atteint ? '<b>objectif atteint, bravo</b>' : 'soit <b>' + eur(parMois(o)) + ' par mois</b>'}</div></div></div>`;
+    } else {
+      carte = `<div class="carte"><div class="in"><div class="label">MON GRAND OBJECTIF</div><div class="obj doux">Un rêve, un montant, une date.</div>
+        <div class="boutons" style="margin-top:16px"><button class="btn plein" data-a="objectif">FIXER MON OBJECTIF</button></div></div></div>`;
+    }
+    const pas = S.pas.map(x => `<div class="pas${x.fait ? ' fait' : ''}"><button class="rond" data-a="pas-coche" data-id="${x.id}" aria-label="Cocher">${x.fait ? COCHE : ''}</button>
+        <div class="txt" data-a="pas" data-id="${x.id}"><div class="n">${esc(x.texte)}</div>${x.quand ? `<div class="petit">${esc(x.quand)}</div>` : ''}</div></div>`).join('');
+    const regles = S.regles.map(r => `<div class="regle" data-a="regle" data-id="${r.id}"><span class="k">SI</span><span class="v">${esc(ponct(r.si, ','))}</span><span class="k">ALORS</span><span class="v">${esc(ponct(r.alors, '.'))}</span></div>`).join('');
+    return `<section class="page plan">
+      <div class="tete"><div class="script">Mon plan</div></div>
+      <div class="devise">Un rêve devient un plan dès qu'il a une date.</div>
+      ${carte}
+      <div class="section"><div class="script">Mes prochains pas</div><button class="plus" data-a="pas-nouveau" aria-label="Ajouter un pas">+</button></div>
+      <div class="liste">${pas || '<p class="vide">Un petit pas, une date.</p>'}</div>
+      <div class="section"><div class="script">Mes règles d'or</div><button class="plus" data-a="regle-nouvelle" aria-label="Ajouter une règle">+</button></div>
+      <div class="liste">${regles || "<p class=\"vide\">Si… alors… : une décision prise à l'avance.</p>"}</div>
+    </section>`;
+  }
+
+  /* ---------- Feuilles ---------- */
+  function ouvrirFeuille(html) {
+    const f = $('#feuille');
+    f.innerHTML = `<div class="feuille-in">${html}</div>`;
+    f.hidden = false; f.scrollTop = 0;
+    if (PHOTO) f.classList.add('ouverte'); else requestAnimationFrame(() => requestAnimationFrame(() => f.classList.add('ouverte')));
+  }
+  function fermerFeuille() {
+    const f = $('#feuille'); FS = null;
+    f.classList.remove('ouverte');
+    setTimeout(() => { if (!f.classList.contains('ouverte')) { f.hidden = true; f.innerHTML = ''; } }, 320);
+  }
+
+  /* Saisie d'un montant au clavier : dépense, revenu ou versement vers une envie */
+  function feuilleMontant(type, op) {
+    const opts = type === 'depense' ? S.categories.map(c => ({ v: c.id, n: c.nom }))
+      : type === 'revenu' ? SOURCES
+      : S.envies.filter(e => e.verse < e.cible || (op && e.id === op.envie)).map(e => ({ v: e.id, n: e.nom }));
+    let choix = op ? (type === 'depense' ? op.cat : type === 'revenu' ? op.source : op.envie) : null;
+    if (!op && type === 'epargne' && opts.length === 1) choix = opts[0].v;
+    FS = { genre: 'montant', type, op, txt: op ? versTexte(op.montant) : '', choix, date: op ? op.date : auj() };
+    const titre = { depense: op ? 'Ma dépense' : 'Nouvelle dépense', revenu: op ? 'Mon revenu' : 'Nouveau revenu', epargne: 'Mettre de côté' }[type];
+    const etiq = { depense: 'CATÉGORIE', revenu: 'TYPE', epargne: 'POUR QUELLE ENVIE' }[type];
+    const touches = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'eff']
+      .map(t => `<button data-a="touche" data-v="${t}"${t === 'eff' ? ' class="eff" aria-label="Effacer"' : ''}>${t === 'eff' ? EFFACER : t}</button>`).join('');
+    ouvrirFeuille(`<div class="saisie">
+      <div class="tete"><button class="fermer" data-a="fermer" aria-label="Fermer">${CROIX}</button><div class="script">${titre}</div></div>
+      <div class="carte"><div class="in"><div class="montant" id="m-aff"></div>
+        <label class="sous date"><span id="m-date-txt"></span><input type="date" id="m-date" value="${FS.date}"></label></div></div>
+      ${opts.length ? `<div class="etiquette" id="m-etiq">${etiq}</div><div class="boutons choix">${opts.map(o => `<button class="btn ${choix === o.v ? 'plein' : 'gris'}" data-a="m-choix" data-v="${esc(o.v)}">${esc(o.n.toUpperCase())}</button>`).join('')}</div>`
+        : (type === 'epargne' ? '<p class="vide">Ajoute d\'abord une envie dans l\'onglet Épargne.</p>' : '')}
+      ${type !== 'epargne' ? `<label class="champ"><span class="k">NOTE</span><input class="v" id="m-note" maxlength="60" placeholder="facultatif" autocomplete="off" value="${esc(op ? op.note || '' : '')}"></label>` : ''}
+      <div class="boutons valider"><button class="btn plein" data-a="m-ok">ENREGISTRER</button>${op ? '<button class="btn gris" data-a="m-suppr">SUPPRIMER</button>' : ''}</div>
+      <div class="clavier">${touches}</div>
+    </div>`);
+    majMontant(); majDate();
+  }
+  function majMontant() {
+    const el = $('#m-aff'); if (!el || !FS) return;
+    const t = FS.txt || '0';
+    const [e, d] = t.split(',');
+    const joli = e.replace(/\B(?=(\d{3})+(?!\d))/g, NNBSP) + (d !== undefined ? ',' + d : '');
+    el.innerHTML = esc(joli) + '<span class="eur">€</span>';
+    el.classList.toggle('zero', !FS.txt);
+  }
+  function majDate() { const el = $('#m-date-txt'); if (el && FS) el.textContent = dateLongue(FS.date); }
+  function majChoix(groupe, valeur) {
+    $$(groupe).forEach(b => { const on = b.dataset.v === valeur; b.classList.toggle('plein', on); b.classList.toggle('gris', !on); });
+  }
+  function touche(t) {
+    let s = FS.txt;
+    if (t === 'eff') s = s.slice(0, -1);
+    else if (t === ',') { if (!s.includes(',')) s = (s || '0') + ','; }
+    else {
+      if (s.includes(',')) { if (s.split(',')[1].length >= 2) return; }
+      else if (s.replace(/^0+/, '').length >= 7) return;
+      s = (s === '0' ? '' : s) + t;
+    }
+    FS.txt = s; majMontant();
+  }
+  function okMontant() {
+    const c = centimes(FS.txt);
+    if (!c) { secouer('#m-aff'); return; }
+    const nOpts = $$('#feuille [data-a="m-choix"]').length;
+    if (FS.type !== 'revenu' && nOpts && !FS.choix) { secouer('#m-etiq'); return; }
+    if (FS.type === 'epargne' && !FS.choix) return;
+    const noteEl = $('#m-note'); const note = noteEl ? noteEl.value.trim() : '';
+    const date = FS.date || auj(), type = FS.type, op = FS.op;
+    if (type === 'epargne') {
+      const e = S.envies.find(x => x.id === FS.choix);
+      if (op) { const ancienne = S.envies.find(x => x.id === op.envie); if (ancienne) ancienne.verse = Math.max(0, ancienne.verse - op.montant); Object.assign(op, { montant: c, envie: e.id, date }); }
+      else S.operations.push({ id: nouvelId(), cree: Date.now(), type: 'epargne', montant: c, envie: e.id, date });
+      e.verse += c;
+      sauver(); fermerFeuille(); rendre();
+      message(e.verse >= e.cible ? `${e.nom} : c'est atteint. Bravo !` : `Il manque ${eur(e.cible - e.verse)} pour ${e.nom}.`);
+      return;
+    }
+    const champ = type === 'depense' ? { cat: FS.choix || null } : { source: FS.choix || 'autre' };
+    if (op) Object.assign(op, { montant: c, note, date }, champ);
+    else S.operations.push(Object.assign({ id: nouvelId(), cree: Date.now(), type, montant: c, note, date }, champ));
+    sauver(); fermerFeuille(); rendre();
+    if (type === 'depense' && champ.cat) {
+      const x = bilan(moisDe(date)).cats.find(y => y.c.id === champ.cat);
+      if (x && x.c.budget) message(x.reste < 0 ? `${x.c.nom} : budget dépassé de ${eur(-x.reste)}.` : `Il te reste ${eur(x.reste)} pour ${x.c.nom}.`);
+      else message('Noté.');
+    } else message('Noté.');
+  }
+  function supprimerOp() {
+    const o = FS.op;
+    confirmer('Supprimer cette ligne de ton carnet ?', 'SUPPRIMER', () => {
+      if (o.type === 'epargne') { const e = S.envies.find(x => x.id === o.envie); if (e) e.verse = Math.max(0, e.verse - o.montant); }
+      S.operations = S.operations.filter(x => x !== o);
+      sauver(); fermerFeuille(); rendre();
+    });
+  }
+
+  /* Formulaire simple : quelques champs, Enregistrer, Supprimer */
+  function feuilleForm(o) {
+    FS = { genre: 'form', o, choix: {} };
+    const champs = o.champs.map(c => {
+      if (c.type === 'note') return `<p class="note">${esc(c.texte)}</p>`;
+      if (c.type === 'bouton') return `<div class="boutons pile"><button class="btn${c.gris ? ' gris' : ''}" data-a="${c.action}">${esc(c.label)}</button></div>`;
+      if (c.type === 'choix') {
+        FS.choix[c.k] = c.valeur || null;
+        return `<div class="etiquette" id="f-etiq-${c.k}">${esc(c.label)}</div><div class="boutons choix">${c.options.map(x => `<button class="btn ${c.valeur === x.v ? 'plein' : 'gris'}" data-a="f-choix" data-k="${c.k}" data-v="${esc(x.v)}">${esc(x.n.toUpperCase())}</button>`).join('')}</div>`;
+      }
+      const attrs = c.type === 'montant' ? 'inputmode="decimal" class="v chiffre"'
+        : c.type === 'jour' ? 'inputmode="numeric" class="v chiffre" maxlength="2"'
+        : c.type === 'date' ? 'type="date" class="v"' : 'class="v"';
+      const val = c.type === 'montant' ? versTexte(c.valeur) : (c.valeur == null ? '' : c.valeur);
+      return `<label class="champ"><span class="k">${esc(c.label)}</span><input ${attrs} data-k="${c.k}" value="${esc(val)}" placeholder="${esc(c.placeholder || '')}" autocomplete="off"${c.max ? ` maxlength="${c.max}"` : ''}></label>`;
+    }).join('');
+    const fermer = o.apres ? `<button class="retour" data-a="fermer" aria-label="Retour">‹</button>` : `<button class="fermer" data-a="fermer" aria-label="Fermer">${CROIX}</button>`;
+    ouvrirFeuille(`<div class="tete">${fermer}<div class="script${o.titre.length > 15 ? ' long' : ''}">${esc(o.titre)}</div></div>
+      ${o.intro ? `<p class="intro">${esc(o.intro)}</p>` : ''}
+      <div class="form">${champs}</div>
+      <p class="erreur" id="f-erreur"></p>
+      <div class="boutons valider">${o.ok ? `<button class="btn plein" data-a="f-ok">${o.okLabel || 'ENREGISTRER'}</button>` : ''}${o.supprimer ? '<button class="btn gris" data-a="f-suppr">SUPPRIMER</button>' : ''}</div>`);
+  }
+  function valeursForm() {
+    const v = Object.assign({}, FS.choix);
+    $$('#feuille input[data-k]').forEach(i => { v[i.dataset.k] = i.value.trim(); });
+    return v;
+  }
+  function okForm() {
+    const o = FS.o, err = o.ok(valeursForm());
+    if (err) { $('#f-erreur').textContent = err; return; }
+    rendre();
+    if (o.apres) o.apres(); else fermerFeuille();
+    if (o.merci) message(o.merci);
+  }
+
+  function feuilleCategorie(cid) {
+    const c = catDe(cid);
+    feuilleForm({
+      titre: c ? 'Ma catégorie' : 'Nouvelle catégorie',
+      champs: [
+        { k: 'nom', label: 'NOM', type: 'texte', valeur: c ? c.nom : '', placeholder: 'Shopping', max: 28 },
+        { k: 'budget', label: 'PAR MOIS', type: 'montant', valeur: c ? c.budget : null, placeholder: '0 €' }
+      ],
+      ok: v => {
+        if (!v.nom) return 'Donne-lui un nom.';
+        const b = centimes(v.budget); if (b == null && v.budget) return 'Le montant ne se lit pas.';
+        if (c) { c.nom = v.nom; c.budget = b || 0; } else S.categories.push({ id: nouvelId(), nom: v.nom, budget: b || 0 });
+        sauver();
+      },
+      supprimer: c ? () => { S.categories = S.categories.filter(x => x !== c); sauver(); } : null,
+      supprTexte: c ? `Supprimer « ${c.nom} » ? Ses dépenses restent dans ton carnet, sous « Autres ».` : ''
+    });
+  }
+  function feuilleAjuster() {
+    if (!S.categories.length) { feuilleCategorie(); return; }
+    feuilleForm({
+      titre: 'Mon budget', intro: "Ce que tu t'accordes chaque mois, par catégorie.",
+      champs: S.categories.map(c => ({ k: c.id, label: c.nom.toUpperCase(), type: 'montant', valeur: c.budget, placeholder: '0 €' })),
+      ok: v => {
+        for (const c of S.categories) { if (centimes(v[c.id]) == null && v[c.id]) return `Le montant de ${c.nom} ne se lit pas.`; }
+        S.categories.forEach(c => { c.budget = centimes(v[c.id]) || 0; });
+        sauver();
+      },
+      merci: 'Ton budget est à jour.'
+    });
+  }
+  function feuilleEnvie(eid) {
+    const e = S.envies.find(x => x.id === eid);
+    feuilleForm({
+      titre: e ? 'Mon envie' : 'Nouvelle envie',
+      champs: [
+        { k: 'nom', label: 'MON ENVIE', type: 'texte', valeur: e ? e.nom : '', placeholder: 'Week-end à Positano', max: 32 },
+        { k: 'cible', label: 'IL ME FAUT', type: 'montant', valeur: e ? e.cible : null, placeholder: '0 €' },
+        { k: 'verse', label: 'DÉJÀ DE CÔTÉ', type: 'montant', valeur: e ? e.verse : null, placeholder: '0 €' }
+      ],
+      ok: v => {
+        if (!v.nom) return 'Donne-lui un nom.';
+        const ci = centimes(v.cible), ve = centimes(v.verse);
+        if (!ci) return 'Indique combien il te faut.';
+        if (ve == null && v.verse) return 'Le montant déjà de côté ne se lit pas.';
+        if (e) Object.assign(e, { nom: v.nom, cible: ci, verse: ve || 0 }); else S.envies.push({ id: nouvelId(), nom: v.nom, cible: ci, verse: ve || 0 });
+        sauver();
+      },
+      supprimer: e ? () => { S.envies = S.envies.filter(x => x !== e); sauver(); } : null,
+      supprTexte: e ? `Supprimer l'envie « ${e.nom} » ?` : ''
+    });
+  }
+  function feuilleObjectif() {
+    const o = S.objectif;
+    const d = enDate(auj()); d.setMonth(d.getMonth() + 6);
+    feuilleForm({
+      titre: 'Mon grand objectif',
+      champs: [
+        { k: 'titre', label: 'MON OBJECTIF', type: 'texte', valeur: o ? o.titre : '', placeholder: 'Un coussin de sécurité', max: 34 },
+        { k: 'cible', label: 'MONTANT', type: 'montant', valeur: o ? o.cible : null, placeholder: '0 €' },
+        { k: 'actuel', label: 'DÉJÀ LÀ', type: 'montant', valeur: o ? o.actuel : null, placeholder: '0 €' },
+        { k: 'echeance', label: "D'ICI LE", type: 'date', valeur: o ? o.echeance : iso(d) }
+      ],
+      ok: v => {
+        const ci = centimes(v.cible), ac = centimes(v.actuel);
+        if (!ci) return 'Indique le montant à atteindre.';
+        if (ac == null && v.actuel) return 'Le montant déjà là ne se lit pas.';
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(v.echeance)) return 'Choisis une date.';
+        S.objectif = { titre: v.titre || 'Mettre ' + eur(ci) + ' de côté', cible: ci, actuel: ac || 0, echeance: v.echeance };
+        sauver();
+      },
+      supprimer: o ? () => { S.objectif = null; sauver(); } : null,
+      supprTexte: 'Retirer ton grand objectif ?'
+    });
+  }
+  function feuillePas(pid) {
+    const p = S.pas.find(x => x.id === pid);
+    feuilleForm({
+      titre: p ? 'Mon pas' : 'Un nouveau pas',
+      champs: [
+        { k: 'texte', label: 'MON PAS', type: 'texte', valeur: p ? p.texte : '', placeholder: 'Résilier un abonnement', max: 60 },
+        { k: 'quand', label: 'QUAND', type: 'texte', valeur: p ? p.quand : '', placeholder: 'avant le 10 janvier', max: 40 }
+      ],
+      ok: v => { if (!v.texte) return 'Écris ton pas.'; if (p) Object.assign(p, v); else S.pas.push({ id: nouvelId(), texte: v.texte, quand: v.quand, fait: false }); sauver(); },
+      supprimer: p ? () => { S.pas = S.pas.filter(x => x !== p); sauver(); } : null,
+      supprTexte: 'Retirer ce pas ?'
+    });
+  }
+  function feuilleRegle(rid) {
+    const r = S.regles.find(x => x.id === rid);
+    feuilleForm({
+      titre: r ? "Ma règle d'or" : "Une règle d'or",
+      intro: 'Une décision prise à l\'avance, pour ne plus hésiter le moment venu.',
+      champs: [
+        { k: 'si', label: 'SI', type: 'texte', valeur: r ? r.si : '', placeholder: 'un achat dépasse 50 €', max: 60 },
+        { k: 'alors', label: 'ALORS', type: 'texte', valeur: r ? r.alors : '', placeholder: "j'attends 48 heures", max: 60 }
+      ],
+      ok: v => { if (!v.si || !v.alors) return 'Remplis le « si » et le « alors ».'; if (r) Object.assign(r, v); else S.regles.push({ id: nouvelId(), si: v.si, alors: v.alors }); sauver(); },
+      supprimer: r ? () => { S.regles = S.regles.filter(x => x !== r); sauver(); } : null,
+      supprTexte: 'Retirer cette règle ?'
+    });
+  }
+  function feuillePrelevement(pid) {
+    const p = S.prelevements.find(x => x.id === pid);
+    const champs = [
+      { k: 'nom', label: 'NOM', type: 'texte', valeur: p ? p.nom : '', placeholder: 'Forfait téléphone', max: 32 },
+      { k: 'montant', label: 'MONTANT', type: 'montant', valeur: p ? p.montant : null, placeholder: '0 €' },
+      { k: 'jour', label: 'LE … DU MOIS', type: 'jour', valeur: p ? p.jour : '', placeholder: '1 à 31' }
+    ];
+    if (S.categories.length) champs.push({ k: 'cat', label: 'CATÉGORIE', type: 'choix', valeur: p ? p.cat : null, options: S.categories.map(c => ({ v: c.id, n: c.nom })) });
+    feuilleForm({
+      titre: p ? 'Mon prélèvement' : 'Nouveau prélèvement',
+      champs,
+      ok: v => {
+        const m = centimes(v.montant), j = Number(v.jour);
+        if (!v.nom) return 'Donne-lui un nom.';
+        if (!m) return 'Indique le montant.';
+        if (!(Number.isInteger(j) && j >= 1 && j <= 31)) return 'Le jour va de 1 à 31.';
+        if (S.categories.length && !v.cat) return 'Choisis sa catégorie.';
+        if (p) Object.assign(p, { nom: v.nom, montant: m, jour: j, cat: v.cat || null });
+        else S.prelevements.push({ id: nouvelId(), nom: v.nom, montant: m, jour: j, cat: v.cat || null, depuis: auj() });
+        sauver(); appliquerPrelevements();
+      },
+      supprimer: p ? () => { S.prelevements = S.prelevements.filter(x => x !== p); sauver(); } : null,
+      supprTexte: p ? `Supprimer le prélèvement « ${p.nom} » ? Ceux déjà passés restent dans ton carnet.` : '',
+      apres: feuilleAVenir
+    });
+  }
+  function feuilleAVenir() {
+    const mo = moisDe(auj()), a = auj();
+    const venir = aVenir(mo), total = venir.reduce((t, x) => t + x.p.montant, 0);
+    const passes = S.prelevements.map(p => ({ p, date: datePrel(p, mo) })).filter(x => x.date <= a)
+      .sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
+    const ligne = (x, passe) => {
+      const quand = (passe && x.date < x.p.depuis) ? 'dès ' + nomMois(decale(mo, 1)) : dateLongue(x.date);
+      return `<div class="op${passe ? ' passe' : ''}" data-a="prelevement" data-id="${x.p.id}"><div><div class="n">${esc(x.p.nom)}</div><div class="petit">${esc(quand)}</div></div><span class="chiffre">${eur(x.p.montant, true)}</span></div>`;
+    };
+    FS = { genre: 'avenir' };
+    ouvrirFeuille(`<div class="tete"><button class="retour" data-a="fermer" aria-label="Retour">‹</button><div class="script">À venir</div></div>
+      <div class="carte"><div class="in"><div class="label">D'ICI LE ${esc((nbJours(mo) + ' ' + nomMois(mo)).toUpperCase())}</div><div class="montant">${grand(total)}</div>
+        <div class="sous">${total ? 'déjà déduits de ton reste à dépenser' : "plus rien d'ici la fin du mois"}</div></div></div>
+      <div class="liste avenir">
+        ${venir.length ? '<div class="entete"><span>PRÉLÈVEMENT</span><span>MONTANT</span></div>' + venir.map(x => ligne(x, false)).join('') : ''}
+        ${passes.length ? '<div class="entete deja"><span>DÉJÀ PASSÉS CE MOIS-CI</span><span></span></div>' + passes.map(x => ligne(x, true)).join('') : ''}
+        ${S.prelevements.length ? '' : '<p class="vide">Loyer, téléphone, abonnements : note ce qui part tout seul chaque mois.</p>'}
+      </div>
+      <div class="boutons bas-liste"><button class="btn" data-a="prelevement-nouveau">+ PRÉLÈVEMENT</button></div>`);
+  }
+  function feuilleReglages() {
+    feuilleForm({
+      titre: 'Réglages',
+      champs: [
+        { k: 'prenom', label: 'MON PRÉNOM', type: 'texte', valeur: S.prenom, max: 24 },
+        { type: 'note', texte: 'Tes chiffres restent sur ce téléphone : rien ne part sur internet. Fais une sauvegarde de temps en temps, dans Fichiers ou iCloud Drive.' },
+        { type: 'bouton', label: 'SAUVEGARDER MES DONNÉES', action: 'exporter' },
+        { type: 'bouton', label: 'RESTAURER UNE SAUVEGARDE', action: 'importer' },
+        { type: 'bouton', label: 'TOUT EFFACER', action: 'effacer', gris: true },
+        { type: 'note', texte: 'Petite Fortune, version ' + VERSION + '.' }
+      ],
+      ok: v => { S.prenom = v.prenom; sauver(); }
+    });
+  }
+
+  /* ---------- Dialogue, message, secousse ---------- */
+  function confirmer(texte, oui, action) {
+    const d = $('#dialogue');
+    d.innerHTML = `<div class="boite"><div class="in"><p>${esc(texte)}</p><div class="boutons"><button class="btn plein" data-a="d-oui">${esc(oui)}</button><button class="btn gris" data-a="d-non">ANNULER</button></div></div></div>`;
+    d.hidden = false; DLG = action;
+  }
+  function fermerDialogue() { const d = $('#dialogue'); d.hidden = true; d.innerHTML = ''; DLG = null; }
+  function message(t) {
+    const m = $('#message'); m.textContent = t; m.classList.add('vu');
+    clearTimeout(message.t); message.t = setTimeout(() => m.classList.remove('vu'), 2800);
+  }
+  function secouer(sel) { const el = $(sel); if (!el) return; el.classList.remove('secoue'); void el.offsetWidth; el.classList.add('secoue'); }
+
+  /* ---------- Sauvegarde ---------- */
+  async function exporter() {
+    const nom = 'petite-fortune-' + auj() + '.json';
+    const fichier = new File([JSON.stringify(S, null, 1)], nom, { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [fichier] })) {
+      try { await navigator.share({ files: [fichier], title: 'Sauvegarde Petite Fortune' }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(fichier); a.download = nom;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  }
+  function importer(input) {
+    const f = input.files && input.files[0]; input.value = '';
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      let data = null;
+      try { data = JSON.parse(r.result); } catch (e) { /* illisible */ }
+      if (!data || data.v !== 1 || !Array.isArray(data.operations)) { message("Ce fichier n'est pas une sauvegarde de Petite Fortune."); return; }
+      confirmer('Remplacer tes chiffres actuels par cette sauvegarde ?', 'REMPLACER', () => {
+        S = Object.assign(vide(), data); sauver(); MR = null;
+        fermerFeuille(); fermerOuverture(); appliquerPrelevements(); V.onglet = 'accueil'; rendre(); message('Ta sauvegarde est revenue.');
+      });
+    };
+    r.readAsText(f);
+  }
+
+  /* ---------- Ouverture et mise en route ---------- */
+  function ouverture() {
+    const o = $('#ouverture'); o.classList.remove('fondu'); o.hidden = false; document.body.classList.add('sur-ouverture');
+    const logo = `<div class="cadre"></div><div class="logo"><div class="script">Petite Fortune</div><div class="filet"></div><div class="phrase-o">Suis le plan, pas l'humeur.</div></div>`;
+    if (S.pret) {
+      o.innerHTML = logo;
+      setTimeout(() => o.classList.add('fondu'), 700);
+      setTimeout(fermerOuverture, 1250);
+      return;
+    }
+    const installee = navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const bas = (ios && !installee && !PHOTO)
+      ? `<p class="installer">Pour l'avoir comme une vraie appli, ajoute-la d'abord à ton écran d'accueil : dans Safari, touche Partager, puis «${NBSP}Sur l'écran d'accueil${NBSP}». Ouvre-la ensuite depuis son icône.</p><button class="lien" data-a="commencer">Commencer ici quand même</button>`
+      : `<button class="commencer" data-a="commencer">COMMENCER</button><button class="lien" data-a="restaurer">Restaurer une sauvegarde</button>`;
+    o.innerHTML = logo + `<div class="bas">${bas}</div>`;
+  }
+  function fermerOuverture() { const o = $('#ouverture'); o.hidden = true; o.innerHTML = ''; document.body.classList.remove('sur-ouverture'); }
+
+  function miseEnRoute(etape) {
+    if (!MR) {
+      const cats = CATS_DEPART.map(n => ({ id: nouvelId(), nom: n, montant: '' }));
+      MR = { prenom: S.prenom || '', cats, deja: '', prels: [{ nom: '', montant: '', jour: '', cat: cats[0].id }] };
+    }
+    MR.etape = etape; rendreMR(); window.scrollTo(0, 0);
+  }
+  function totalMR() { return MR.cats.reduce((t, c) => t + (centimes(c.montant) || 0), 0); }
+  function rendreMR() {
+    montrerOnglets(false);
+    let corps = '';
+    const retour = MR.etape > 1 ? '<button class="retour" data-a="mr-retour" aria-label="Retour">‹</button>' : '';
+    if (MR.etape === 1) {
+      corps = `<div class="tete"><div class="script">Bienvenue</div></div>
+        <p class="intro">Trois petites questions, et ton budget est prêt.</p>
+        <div class="form"><label class="champ"><span class="k">TON PRÉNOM</span><input class="v" data-mr="prenom" value="${esc(MR.prenom)}" maxlength="24" autocomplete="given-name" placeholder="Maëva"></label></div>
+        <p class="note">Tes chiffres restent sur ce téléphone. Rien ne part sur internet.</p>
+        <div class="boutons valider"><button class="btn plein" data-a="mr-suivant">SUIVANT</button></div>`;
+    } else if (MR.etape === 2) {
+      const lignes = MR.cats.map((c, i) => `<div class="ligne-mr"><input class="nom" data-mr="cats" data-i="${i}" data-c="nom" value="${esc(c.nom)}" placeholder="Catégorie" maxlength="28">
+          <input class="mt" data-mr="cats" data-i="${i}" data-c="montant" value="${esc(c.montant)}" inputmode="decimal" placeholder="0 €">
+          <button class="x" data-a="mr-cat-suppr" data-i="${i}" aria-label="Retirer">${CROIX_P}</button></div>`).join('');
+      corps = `<div class="tete">${retour}<div class="script">Mon budget</div></div>
+        <p class="intro">Ce que tu t'accordes chaque mois, par catégorie. Tu pourras tout changer ensuite.</p>
+        <div class="form">${lignes}</div>
+        <div class="total-mr"><span>TOTAL PAR MOIS</span><b id="mr-total">${eur(totalMR())}</b></div>
+        <div class="boutons ajout"><button class="btn" data-a="mr-cat-ajout">+ CATÉGORIE</button></div>
+        <div class="form"><label class="champ"><span class="k">DÉJÀ DÉPENSÉ CE MOIS-CI</span><input class="v chiffre" data-mr="deja" value="${esc(MR.deja)}" inputmode="decimal" placeholder="facultatif"></label></div>
+        <div class="boutons valider"><button class="btn plein" data-a="mr-suivant">SUIVANT</button></div>`;
+    } else {
+      const options = sel => MR.cats.filter(c => c.nom.trim()).map(c => `<option value="${c.id}"${sel === c.id ? ' selected' : ''}>${esc(c.nom)}</option>`).join('');
+      const lignes = MR.prels.map((p, i) => `<div class="prel-mr">
+          <div class="l1"><input class="nom" data-mr="prels" data-i="${i}" data-c="nom" value="${esc(p.nom)}" placeholder="Loyer, téléphone…" maxlength="32">
+            <input class="mt" data-mr="prels" data-i="${i}" data-c="montant" value="${esc(p.montant)}" inputmode="decimal" placeholder="0 €"></div>
+          <div class="l2"><span>le</span><input class="jour-in" data-mr="prels" data-i="${i}" data-c="jour" value="${esc(p.jour)}" inputmode="numeric" maxlength="2" placeholder="1"><span>du mois</span>
+            <select data-mr="prels" data-i="${i}" data-c="cat">${options(p.cat)}</select>
+            <button class="x" data-a="mr-prel-suppr" data-i="${i}" aria-label="Retirer">${CROIX_P}</button></div></div>`).join('');
+      corps = `<div class="tete">${retour}<div class="script">Mes prélèvements</div></div>
+        <p class="intro">Ce qui part tout seul chaque mois : loyer, téléphone, abonnements. Je les déduis d'avance.</p>
+        <div class="form">${lignes}</div>
+        <div class="boutons ajout"><button class="btn" data-a="mr-prel-ajout">+ PRÉLÈVEMENT</button></div>
+        <p class="erreur" id="mr-erreur"></p>
+        <div class="boutons valider"><button class="btn plein" data-a="mr-fin">C'EST PRÊT</button></div>`;
+    }
+    $('#app').innerHTML = `<section class="page depart"><div class="marque">PETITE FORTUNE</div>${corps}<div class="etapes">${MR.etape} / 3</div></section>`;
+  }
+  function terminerMR() {
+    const prels = MR.prels.filter(p => p.nom.trim() || p.montant || p.jour);
+    for (const p of prels) {
+      const j = Number(p.jour);
+      if (!p.nom.trim() || !centimes(p.montant) || !(Number.isInteger(j) && j >= 1 && j <= 31)) {
+        $('#mr-erreur').textContent = 'Chaque prélèvement a besoin d\'un nom, d\'un montant et d\'un jour (1 à 31).'; return;
+      }
+    }
+    const a = auj();
+    S.prenom = MR.prenom.trim(); S.depuis = a;
+    S.categories = MR.cats.filter(c => c.nom.trim()).map(c => ({ id: c.id, nom: c.nom.trim(), budget: centimes(c.montant) || 0 }));
+    const deja = centimes(MR.deja);
+    if (deja) S.operations.push({ id: nouvelId(), cree: Date.now(), type: 'depense', montant: deja, cat: null, note: 'Avant Petite Fortune', date: a });
+    S.prelevements = prels.map(p => ({ id: nouvelId(), nom: p.nom.trim(), montant: centimes(p.montant), jour: Number(p.jour), cat: catDe(p.cat) ? p.cat : (S.categories[0] || {}).id || null, depuis: a }));
+    suggestionsPlan(S);
+    S.pret = true; MR = null;
+    appliquerPrelevements(); sauver();
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    V.onglet = 'accueil'; window.scrollTo(0, 0); rendre();
+    message('Ton budget est prêt.');
+  }
+
+  /* ---------- Gestes ---------- */
+  document.addEventListener('click', ev => {
+    const el = ev.target.closest('[data-a]'); if (!el) return;
+    const a = el.dataset.a, v = el.dataset.v, id = el.dataset.id;
+    switch (a) {
+      case 'onglet': V.onglet = v; if (v === 'budget' || v === 'carnet') { /* garde le mois choisi */ } window.scrollTo(0, 0); rendre(); break;
+      case 'mois': { const nm = decale(V.mois, Number(v)); if (rang(nm) <= rang(moisDe(auj()))) { V.mois = nm; rendre(); } break; }
+      case 'filtre': V.filtre = v; rendre(); break;
+      case 'depense': feuilleMontant('depense'); break;
+      case 'revenu': feuilleMontant('revenu'); break;
+      case 'verser': feuilleMontant('epargne'); break;
+      case 'avenir': feuilleAVenir(); break;
+      case 'reglages': feuilleReglages(); break;
+      case 'ajuster': feuilleAjuster(); break;
+      case 'categorie': feuilleCategorie(id); break;
+      case 'categorie-nouvelle': feuilleCategorie(); break;
+      case 'envie': feuilleEnvie(id); break;
+      case 'envie-nouvelle': feuilleEnvie(); break;
+      case 'objectif': feuilleObjectif(); break;
+      case 'pas': feuillePas(id); break;
+      case 'pas-nouveau': feuillePas(); break;
+      case 'pas-coche': { const p = S.pas.find(x => x.id === id); if (p) { p.fait = !p.fait; sauver(); rendre(); if (p.fait) message('Un pas de plus. Bravo.'); } break; }
+      case 'regle': feuilleRegle(id); break;
+      case 'regle-nouvelle': feuilleRegle(); break;
+      case 'operation': { const o = S.operations.find(x => x.id === id); if (o) feuilleMontant(o.type, o); break; }
+      case 'prelevement': feuillePrelevement(id); break;
+      case 'prelevement-nouveau': feuillePrelevement(); break;
+      case 'fermer': if (FS && FS.o && FS.o.apres) FS.o.apres(); else fermerFeuille(); break;
+      case 'touche': touche(v); break;
+      case 'm-choix': FS.choix = FS.choix === v ? null : v; majChoix('#feuille [data-a="m-choix"]', FS.choix); break;
+      case 'm-ok': okMontant(); break;
+      case 'm-suppr': supprimerOp(); break;
+      case 'f-choix': { const k = el.dataset.k; FS.choix[k] = FS.choix[k] === v ? null : v; majChoix(`#feuille [data-a="f-choix"][data-k="${k}"]`, FS.choix[k]); break; }
+      case 'f-ok': okForm(); break;
+      case 'f-suppr': { const o = FS.o; confirmer(o.supprTexte || 'Supprimer ?', 'SUPPRIMER', () => { o.supprimer(); rendre(); if (o.apres) o.apres(); else fermerFeuille(); }); break; }
+      case 'd-oui': { const f = DLG; fermerDialogue(); if (f) f(); break; }
+      case 'd-non': fermerDialogue(); break;
+      case 'exporter': exporter(); break;
+      case 'importer': case 'restaurer': $('#fichier').click(); break;
+      case 'effacer': confirmer("Effacer tous tes chiffres de ce téléphone ? Fais d'abord une sauvegarde si tu veux les garder.", 'TOUT EFFACER', () => {
+        S = vide(); try { localStorage.removeItem(CLE); } catch (e) { /* rien */ } fermerFeuille(); $('#app').innerHTML = ''; montrerOnglets(false); ouverture(); });
+        break;
+      case 'commencer': fermerOuverture(); miseEnRoute(1); break;
+      case 'mr-suivant': miseEnRoute(MR.etape + 1); break;
+      case 'mr-retour': miseEnRoute(MR.etape - 1); break;
+      case 'mr-cat-ajout': MR.cats.push({ id: nouvelId(), nom: '', montant: '' }); rendreMR(); { const l = $$('.ligne-mr .nom'); if (l.length) l[l.length - 1].focus(); } break;
+      case 'mr-cat-suppr': MR.cats.splice(Number(el.dataset.i), 1); rendreMR(); break;
+      case 'mr-prel-ajout': MR.prels.push({ nom: '', montant: '', jour: '', cat: (MR.cats[0] || {}).id }); rendreMR(); { const l = $$('.prel-mr .nom'); if (l.length) l[l.length - 1].focus(); } break;
+      case 'mr-prel-suppr': MR.prels.splice(Number(el.dataset.i), 1); rendreMR(); break;
+      case 'mr-fin': terminerMR(); break;
+      default: break;
+    }
+  });
+  const lireMR = t => {
+    const { mr, i, c } = t.dataset;
+    if (mr === 'prenom') MR.prenom = t.value;
+    else if (mr === 'deja') MR.deja = t.value;
+    else if (MR[mr] && MR[mr][Number(i)]) MR[mr][Number(i)][c] = t.value;
+    if (mr === 'cats') { const tot = $('#mr-total'); if (tot) tot.textContent = eur(totalMR()); }
+  };
+  document.addEventListener('input', ev => { const t = ev.target; if (MR && t.dataset && t.dataset.mr) lireMR(t); });
+  document.addEventListener('change', ev => {
+    const t = ev.target;
+    if (t.id === 'm-date' && FS) { FS.date = t.value || auj(); majDate(); }
+    else if (t.id === 'fichier') importer(t);
+    else if (MR && t.dataset && t.dataset.mr) lireMR(t);
+  });
+  let jourVu = auj();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !S.pret) return;
+    const change = appliquerPrelevements();
+    if (auj() !== jourVu) { jourVu = auj(); V.mois = moisDe(jourVu); }
+    if (!FS && (change || true)) rendre();
+  });
+
+  /* ---------- Photos d'essai (Edge sans fenêtre, sur l'ordinateur) ---------- */
+  function photo() {
+    document.body.classList.add('photo');
+    const e = P.get('ecran') || 'accueil';
+    if (e === 'ouverture') { ouverture(); return; }
+    if (/^depart[123]$/.test(e)) {
+      miseEnRoute(Number(e.slice(-1)));
+      if (e === 'depart2') { ['800', '300', '120', '80', '', ''].forEach((m, i) => { MR.cats[i].montant = m; }); rendreMR(); }
+      if (e === 'depart3') { Object.assign(MR.prels[0], { nom: 'Forfait téléphone', montant: '15', jour: '24' }); rendreMR(); }
+      return;
+    }
+    if (ONGLETS.some(o => o[0] === e)) { V.onglet = e; rendre(); return; }
+    rendre();
+    if (e === 'depense') {
+      feuilleMontant('depense'); FS.txt = '12,00'; FS.choix = (S.categories[2] || {}).id || null;
+      $('#m-note').value = 'Vernis rose poudré'; majMontant(); majChoix('#feuille [data-a="m-choix"]', FS.choix);
+    } else if (e === 'revenu') feuilleMontant('revenu');
+    else if (e === 'verser') feuilleMontant('epargne');
+    else if (e === 'avenir') feuilleAVenir();
+    else if (e === 'reglages') feuilleReglages();
+    else if (e === 'ajuster') feuilleAjuster();
+    else if (e === 'objectif') feuilleObjectif();
+    else if (e === 'prelevement') feuillePrelevement();
+    else if (e === 'message') message('Il te reste 43 € pour Beauté & soins.');
+    else if (e === 'dialogue') confirmer('Supprimer cette ligne de ton carnet ?', 'SUPPRIMER', null);
+  }
+
+  /* ---------- Démarrage ---------- */
+  function demarrer() {
+    if (S.pret) appliquerPrelevements();
+    if (PHOTO) { photo(); return; }
+    if (S.pret) rendre();
+    ouverture();
+    if ('serviceWorker' in navigator && location.protocol === 'https:' && !DEMO) {
+      const avait = !!navigator.serviceWorker.controller;
+      let recharge = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (avait && !recharge) { recharge = true; location.reload(); } });
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
+  }
+  demarrer();
+})();
