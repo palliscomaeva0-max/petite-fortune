@@ -605,15 +605,19 @@
     const pret = `<div class="obj-l pret-l" data-a="prevoir-pret"><span class="rond ${p.pret ? 'ok' : 'sans'}">${p.pret ? COCHE : ''}</span>
         <div class="txt"><div class="n">${esc(p.pret ? 'Mon prévisionnel de ' + nm + ' est prêt' : 'Valider mon prévisionnel de ' + nm)}</div>
         <div class="petit">${esc(p.pret ? 'validé le ' + dateCourte(p.pret) : 'touche ici quand tout est noté')}</div></div><span class="etat ${p.pret ? 'ok' : 'sans'}">${p.pret ? 'PRÊT' : 'À FAIRE'}</span></div>`;
-    /* Mes 6 prochains mois, et mon grand objectif avec l'épargne que je prévois */
-    const suite = []; for (let i = 1; i <= 6; i++) suite.push(prevision(decale(cur, i)));
+    /* Mes prochains mois jusqu'au dernier qu'on peut prévoir (12 : aujourd'hui janvier à décembre 2027), et mon grand objectif avec l'épargne que je prévois.
+       1.11 (Maëva, 22/12/2026 à 22 h 26, « ajoute le total des épargnes prévisionnelles à décembre ») : ligne Total sous la colonne Épargne */
+    const suite = []; for (let i = 1; i <= 12; i++) suite.push(prevision(decale(cur, i)));
     const lignes = suite.map((x, i) => {
       const sous = [(i === 0 || x.mo.slice(5) === '01') && autreAnnee(x.mo + '-01') ? x.mo.slice(0, 4) : '', x.pret ? 'prêt' : ''].filter(Boolean).join(' · ');
       return `<div class="mm${x.mo === mo ? ' ici' : ''}" data-a="prevoir" data-v="${x.mo}"><span class="nom">${esc(Maj(nomMois(x.mo)))}${sous ? `<i>${esc(sous)}</i>` : ''}</span>
         <span class="c">${esc(eur(x.depenses))}</span><span class="c bx">${x.epargne ? esc(eur(x.epargne)) : '—'}</span><span class="c${x.reste < 0 ? ' rouge' : ''}">${x.revenus ? esc(eur(x.reste)) : '—'}</span></div>`;
     }).join('');
-    const totEp = suite.reduce((t, x) => t + x.epargne, 0), o = S.objectif;
-    let note = totEp ? `En 6 mois, tu prévois de mettre ${eur(totEp)} de côté.` : 'Note ton épargne prévue pour voir où tu en seras.';
+    const totEp = suite.reduce((t, x) => t + x.epargne, 0), o = S.objectif, fin = suite[suite.length - 1].mo;
+    /* Montant prévu = bordeaux (règle des couleurs de Maëva), en gras comme le TOTAL du carnet */
+    const ligneTotal = `<div class="mm total"><span class="nom">Total${`<i>${esc("d'ici " + nomMois(fin) + ' ' + fin.slice(0, 4))}</i>`}</span>
+        <span class="c bx">${totEp ? esc(eur(totEp)) : '—'}</span><span class="c"></span></div>`;
+    let note = totEp ? '' : 'Note ton épargne prévue pour voir où tu en seras.';
     if (o && o.actuel < o.cible && totEp) {
       let s = o.actuel, quand = null;
       /* Seule l'épargne prévue pour le grand objectif, ou sans destination, le fait avancer (1.7) */
@@ -638,8 +642,8 @@
       ${V.sugg ? `<div class="liste">${suggestionPrevu(p, E)}</div>` : ''}
       <div class="liste pret">${pret}</div>
       <div class="section"><div class="script">Mes prochains mois</div></div>
-      <div class="liste"><div class="entete quatre"><span>MOIS</span><span>DÉPENSES</span><span>ÉPARGNE</span><span>IL RESTE</span></div>${lignes}</div>
-      <p class="note">${esc(note)}</p>
+      <div class="liste"><div class="entete quatre"><span>MOIS</span><span>DÉPENSES</span><span>ÉPARGNE</span><span>IL RESTE</span></div>${lignes}${ligneTotal}</div>
+      ${note ? `<p class="note">${esc(note.trim())}</p>` : ''}
     </section>`;
   }
   /* Mois en cours ou passé : ce que j'avais prévu, et ce qui s'est vraiment passé */

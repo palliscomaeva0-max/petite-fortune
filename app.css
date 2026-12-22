@@ -178,6 +178,10 @@ body.sans-onglets .page { min-height:calc(100dvh - var(--haut) - var(--bas)); }
 .prevoir .section { margin-top:32px; }
 .prevoir .section + .liste { margin-top:6px; }
 .mm.ici { background:rgba(176,141,87,.09); }
+/* Ligne Total du tableau des prochains mois (1.11) : filet doré comme le TOTAL du carnet, montant en gras */
+.mm.total { border-bottom:0; border-top:1px solid rgba(176,141,87,.7); margin-top:-1px; }
+.mm.total .nom { font-weight:600; grid-column:span 2; }
+.mm.total .c.bx { font-weight:700; }
 /* Mon prévisionnel, rubrique à part (Maëva, 22/12/2026) : validation du mois, et « prévu ou réel » pour le mois en cours et les mois passés */
 .prevoir .note.toucher { margin-top:14px; }
 .prevoir .liste.pret { margin-top:26px; }
