@@ -9,7 +9,7 @@
   const P = new URLSearchParams(location.search);
   const PHOTO = P.has('photo');
   const DEMO = P.has('demo') ? (P.get('demo') || 'maquettes') : null;
-  const VERSION = '1.3 du 22/12/2026';
+  const VERSION = '1.4 du 22/12/2026';
 
   const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
   const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
@@ -99,8 +99,10 @@
 
   /* ---------- Données ---------- */
   function vide() {
-    /* prevus[mois] = { revenus, epargne } prévus pour un mois à venir ; prevues = dépenses prévues en plus { id, mo, nom, montant } (22/12/2026) */
-    return { v: 1, pret: false, prenom: '', depuis: null, categories: [], operations: [], prelevements: [], payes: {}, envies: [], objectif: null, pas: [], regles: [], epargneVisee: null, points: {}, prevus: {}, prevues: [] };
+    /* prevus[mois] = { revenus, epargne } prévus pour un mois à venir ; prevues = dépenses prévues en plus { id, mo, nom, montant } (22/12/2026)
+       surAccueil = ce que l'accueil montre : l'id d'une envie, 'objectif' (le grand objectif) ou null (la plus avancée) (22/12/2026)
+       Une épargne versée au grand objectif porte obj:true et s'ajoute à objectif.actuel */
+    return { v: 1, pret: false, prenom: '', depuis: null, categories: [], operations: [], prelevements: [], payes: {}, envies: [], objectif: null, pas: [], regles: [], epargneVisee: null, points: {}, prevus: {}, prevues: [], surAccueil: null };
   }
   function suggestionsPlan(s) {
     s.pas = [
@@ -142,7 +144,10 @@
       { id: nouvelId(), nom: 'Parfum de niche', cible: 21000, verse: 14000 },
       { id: nouvelId(), nom: 'Manteau en laine', cible: 45000, verse: 18000 }
     ];
-    s.objectif = { titre: 'Un coussin de 3 000 €', cible: 300000, actuel: 120000, echeance: '2027-06-30' };
+    s.objectif = { titre: 'Sécurité', cible: 300000, actuel: 120000, echeance: '2027-06-30' };
+    /* Photos : &suraccueil=objectif ou le rang d'une envie (0, 1, 2) */
+    const sa = P.get('suraccueil');
+    if (sa === 'objectif') s.surAccueil = 'objectif'; else if (/^\d$/.test(sa || '')) s.surAccueil = (s.envies[Number(sa)] || {}).id || null;
     s.pas = [
       { id: nouvelId(), texte: 'Virement automatique de 300 €', quand: 'le 2 de chaque mois', fait: true },
       { id: nouvelId(), texte: 'Résilier un abonnement oublié', quand: 'avant le 10 janvier', fait: false },
@@ -303,6 +308,28 @@
     if (ouvertes.length) return ouvertes.slice().sort((a, b) => pct(b) - pct(a))[0];
     return S.envies[S.envies.length - 1] || null;
   }
+  /* Ce que l'accueil montre (Maëva, 22/12/2026) : l'envie qu'elle a choisie, son grand objectif, ou la plus avancée */
+  function surAccueil() {
+    const v = S.surAccueil;
+    if (v === 'objectif' && S.objectif) return { obj: S.objectif };
+    const e = v ? S.envies.find(x => x.id === v) : null;
+    if (e) return { e };
+    const p = prochaineEnvie();
+    return p ? { e: p } : null;
+  }
+  /* Nom, pourcentage, barre dorée, « X € sur Y € » et ce qui manque : envies et grand objectif */
+  function blocCible(nom, a, c, motAtteint) {
+    const p = c > 0 ? Math.min(1, a / c) : 0;
+    return `<div class="haut"><span class="nom">${esc(nom)}</span><span class="chiffre">${pctTxt(p)}</span></div>
+      <div class="barre"><i style="width:${(p * 100).toFixed(1)}%"></i></div>
+      <div class="bas"><span class="petit">${eur(a)} sur ${eur(c)}</span><span class="petit">${a >= c ? motAtteint : 'il manque ' + eur(c - a)}</span></div>`;
+  }
+  /* Une épargne modifiée ou supprimée rend son montant à l'envie ou au grand objectif qui l'avait reçue */
+  function retirerEpargne(op) {
+    const e = S.envies.find(x => x.id === op.envie);
+    if (e) e.verse = Math.max(0, e.verse - op.montant);
+    if (op.obj && S.objectif) S.objectif.actuel = Math.max(0, S.objectif.actuel - op.montant);
+  }
   function parMois(o) {
     let n = rang(moisDe(o.echeance)) - rang(moisDe(auj()));
     if (n < 1) n = 1;
@@ -325,7 +352,7 @@
   function montrerOnglets(oui) { $('#onglets').hidden = !oui; document.body.classList.toggle('sans-onglets', !oui); }
 
   function pageAccueil() {
-    const mo = moisDe(auj()), b = bilan(mo), e = prochaineEnvie(), ph = phraseDuJour();
+    const mo = moisDe(auj()), b = bilan(mo), sa = surAccueil(), ph = phraseDuJour();
     let carte;
     if (!b.revenus) {
       carte = `<div class="carte"><div class="in"><div class="script">${esc(moisTitre(mo))}</div><div class="label">TES REVENUS DU MOIS</div>
@@ -339,14 +366,19 @@
       carte = `<div class="carte" data-a="onglet" data-v="bilan"><div class="in"><div class="script">${esc(moisTitre(mo))}</div><div class="label gras">AU-DELÀ DE TES REVENUS DE</div>
         <div class="montant rouge">${grand(-b.libre)}</div><div class="sous">pour ${eur(b.revenus)} de revenus ce mois-ci</div></div></div>`;
     }
-    const envie = e
+    /* « CHOISIR » dès qu'il y a au moins 2 choses à montrer (envies et grand objectif) */
+    const choisir = (S.envies.length + (S.objectif ? 1 : 0)) >= 2 ? '<button class="choisir" data-a="sur-accueil">CHOISIR</button>' : '';
+    const envie = sa && sa.obj
       ? `<div class="envie" data-a="onglet" data-v="epargne">
-          <div class="section"><div class="script">Ma prochaine envie</div></div>
-          <div class="haut"><span class="nom">${esc(e.nom)}</span><span class="chiffre">${pctTxt(pct(e))}</span></div>
-          <div class="barre"><i style="width:${(pct(e) * 100).toFixed(1)}%"></i></div>
-          <div class="bas"><span class="petit">${eur(e.verse)} sur ${eur(e.cible)}</span><span class="petit">${e.verse >= e.cible ? 'atteinte' : 'il manque ' + eur(e.cible - e.verse)}</span></div>
+          <div class="section"><div class="script">Mon grand objectif</div>${choisir}</div>
+          ${blocCible(sa.obj.titre, sa.obj.actuel, sa.obj.cible, 'atteint')}
         </div>`
-      : `<div class="envie vide-envie"><div class="section"><div class="script">Ma prochaine envie</div></div>
+      : sa
+      ? `<div class="envie" data-a="onglet" data-v="epargne">
+          <div class="section"><div class="script">Ma prochaine envie</div>${choisir}</div>
+          ${blocCible(sa.e.nom, sa.e.verse, sa.e.cible, 'atteinte')}
+        </div>`
+      : `<div class="envie vide-envie"><div class="section"><div class="script">Ma prochaine envie</div>${choisir}</div>
           <div class="boutons"><button class="btn" data-a="envie-nouvelle">+ ENVIE</button></div></div>`;
     /* Le dimanche (et le lundi si c'est oublié) : un rappel pour faire le point de la semaine */
     const jourSem = enDate(auj()).getDay(), lPoint = jourSem === 0 ? lundi(auj()) : jourSem === 1 ? plusJours(lundi(auj()), -7) : null;
@@ -369,14 +401,17 @@
   function pageBudget() {
     if (V.prevoir) return pagePrevoir();
     const mo = V.mois, b = bilan(mo), courant = mo === moisDe(auj());
-    /* Toutes les lignes sont identiques, avec leur barre (Maëva, 22/12/2026). Au-delà du budget, ou rien de prévu : rouge, « au-delà » en gras. */
+    /* Toutes les lignes sont identiques, avec leur barre (Maëva, 22/12/2026). Au-delà d'un budget fixé : rouge, « au-delà » en gras.
+       Une ligne sans budget (« Disney », ajoutée en notant une dépense) n'est PAS un dépassement (Maëva, 22/12/2026 à 20 h 30) :
+       jamais en rouge, le montant dépensé à droite, une barre vide. */
     const ligneCat = (nom, budget, dep, venir, reste, partV, attrs) => {
-      const d = dep + venir, hors = budget ? reste < 0 : d > 0, al = !hors && partV >= 0.75;
-      const droite = hors ? depasse(budget ? -reste : d, budget ? 'au-delà' : 'hors budget') : `<span class="chiffre${al ? ' alerte' : ''}">${esc(eur(reste))}</span>`;
-      const sous = hors ? (budget ? `${eur(d)} sur un budget de ${eur(budget)}` : [dep ? eur(dep) + ' dépensés' : '', venir ? eur(venir) + ' à venir' : ''].filter(Boolean).join(' · ') + ', sans budget prévu') : '';
+      const d = dep + venir, sans = !budget, hors = !sans && reste < 0, al = !sans && !hors && partV >= 0.75;
+      const droite = hors ? depasse(-reste) : sans ? `<span class="chiffre">${esc(eur(d))}</span>` : `<span class="chiffre${al ? ' alerte' : ''}">${esc(eur(reste))}</span>`;
+      const sous = hors ? `${eur(d)} sur un budget de ${eur(budget)}`
+        : sans ? [dep ? (courant ? 'dépensés ce mois-ci' : 'dépensés ce mois-là') : '', venir ? eur(venir) + ' à venir' : ''].filter(Boolean).join(' · ') : '';
       return `<div class="ligne${hors ? ' hors' : ''}"${attrs}>
         <div class="haut"><span class="cat">${esc(nom)}${hors ? '<span class="point rouge"></span>' : al ? '<span class="point"></span>' : ''}</span>${droite}</div>
-        <div class="barre"><i class="${hors ? 'rouge' : al ? 'alerte' : ''}" style="width:${hors ? 100 : Math.min(100, partV * 100).toFixed(1)}%"></i></div>
+        <div class="barre"><i class="${hors ? 'rouge' : al ? 'alerte' : ''}" style="width:${sans ? 0 : hors ? 100 : Math.min(100, partV * 100).toFixed(1)}%"></i></div>
         ${sous ? `<div class="bas-l petit">${esc(sous)}</div>` : ''}</div>`;
     };
     const lignes = b.cats.map(x => ligneCat(x.c.nom, x.c.budget || 0, x.depense, x.venir, x.reste, x.part, ` data-a="categorie" data-id="${x.c.id}"`)).join('');
@@ -400,7 +435,7 @@
         <div class="entete"><span>CATÉGORIE</span><span>IL RESTE</span></div>
         ${lignes || '<p class="vide">Aucune catégorie pour l\'instant.</p>'}${autres}
       </div>
-      ${horsBudget ? '<p class="note toucher">Touche une ligne en rouge pour changer son budget.</p>' : ''}
+      ${horsBudget ? '<p class="note toucher">Touche une ligne en rouge pour changer son budget.</p>' : autres ? '<p class="note toucher">Touche une ligne sans budget pour lui en donner un, si tu veux.</p>' : ''}
       <div class="boutons"><button class="btn" data-a="categorie-nouvelle">+ CATÉGORIE</button><button class="btn" data-a="ajuster">AJUSTER</button>${courant ? '<button class="btn" data-a="prevoir">PRÉVOIR</button>' : ''}</div>
       ${prevues.length ? `<div class="liste revenus"><div class="entete"><span>PRÉVU ${courant ? 'CE MOIS-CI' : 'CE MOIS-LÀ'}</span><span></span></div>${prevues.map(x => `<div class="op" data-a="prevue" data-id="${x.id}"><div><div class="n">${esc(x.nom)}</div><div class="petit">noté dans tes prévisions</div></div><span class="chiffre">${esc(eur(x.montant))}</span></div>`).join('')}</div>` : ''}
       ${b.revenus ? `<div class="liste revenus"><div class="op" data-a="voir-revenus"><div><div class="n">Revenus du mois</div><div class="petit">touche pour les voir</div></div><span class="chiffre plus fort">+${NBSP}${esc(eur(b.revenus, true))}</span></div></div>` : ''}
@@ -509,13 +544,21 @@
     </div>`;
   }
   function pageEpargne() {
-    /* L'épargne, c'est ce qu'elle note elle-même (Maëva, 22/12/2026) : ses envies, et ce qu'elle met de côté hors envies */
-    const horsEnvies = somme(S.operations.filter(o => o.type === 'epargne' && !S.envies.some(e => e.id === o.envie)));
-    const total = S.envies.reduce((t, e) => t + e.verse, 0) + horsEnvies, n = S.envies.length;
+    /* L'épargne, c'est ce qu'elle note elle-même (Maëva, 22/12/2026) : ses envies, son grand objectif, et ce qu'elle met de côté à part.
+       Le grand objectif est dans l'épargne (Maëva, 22/12/2026 : « Sécurité ») : ce qui est déjà là compte, comme pour une envie. */
+    const g = S.objectif;
+    const lie = o => (o.obj && g) || S.envies.some(e => e.id === o.envie);
+    const horsEnvies = somme(S.operations.filter(o => o.type === 'epargne' && !lie(o)));
+    const pourEnvies = S.envies.reduce((t, e) => t + e.verse, 0), pourObj = g ? g.actuel : 0;
+    const total = pourEnvies + pourObj + horsEnvies;
     const mo = moisDe(auj()), ceMois = somme(S.operations.filter(o => o.type === 'epargne' && moisDe(o.date) === mo)), v = S.epargneVisee;
     /* « Épargne totale, comme un compte épargne » (Maëva, 22/12/2026) : les montants n'ont pas besoin d'aller à une envie */
-    const pourEnvies = total - horsEnvies;
-    const sousT = !total ? 'ajoute chaque montant que tu mets de côté' : pourEnvies ? 'dont ' + eur(pourEnvies) + ' pour tes envies' : 'comme sur un compte épargne';
+    const parts = [pourObj ? eur(pourObj) + ' pour ' + g.titre : '', pourEnvies ? eur(pourEnvies) + ' pour tes envies' : ''].filter(Boolean);
+    const sousT = !total ? 'ajoute chaque montant que tu mets de côté' : parts.length ? 'dont ' + parts.join(' et ') : 'comme sur un compte épargne';
+    const grandObj = g
+      ? `<div class="env gobj-e" data-a="objectif">${blocCible(g.titre, g.actuel, g.cible, 'atteint, bravo')}
+          ${g.actuel < g.cible ? `<div class="bas"><span class="petit">${esc("d'ici le " + dateCourte(g.echeance))}</span><span class="petit">${esc('soit ' + eur(parMois(g)) + ' par mois')}</span></div>` : ''}</div>`
+      : ligneObjectif('Fixer mon grand objectif', 'un rêve, un montant, une date', 'sans', ' data-a="objectif"');
     const pv = v ? Math.min(1, ceMois / v) : 0;
     const objectif = v ? `<div class="env" data-a="visee"><div class="haut"><span class="nom">Chaque mois</span><span class="chiffre">${pctTxt(pv)}</span></div>
         <div class="barre"><i class="bleu" style="width:${(pv * 100).toFixed(1)}%"></i></div>
@@ -531,6 +574,8 @@
       <div class="carte"><div class="in"><div class="label">MON ÉPARGNE TOTALE</div><div class="montant bleu">${grand(total)}</div>
         <div class="sous">${esc(sousT)}</div>
         <div class="boutons" style="margin-top:16px"><button class="btn plein" data-a="verser">+ ÉPARGNE</button></div></div></div>
+      <div class="section"><div class="script">Mon grand objectif</div></div>
+      <div class="liste">${grandObj}</div>
       <div class="section"><div class="script">Mon objectif d'épargne</div></div>
       <div class="liste">${objectif}</div>
       <div class="section"><div class="script">Ma suggestion</div></div>
@@ -552,30 +597,31 @@
       sous = 'Revenu' + (s && s.v !== 'autre' && s.n !== n ? ' · ' + s.n : '');
       if (!n) n = s ? s.n : 'Revenu';
     } else {
-      const e = S.envies.find(x => x.id === o.envie);
-      n = e ? e.nom : (o.note || 'Épargne'); sous = 'Mis de côté' + (e && o.note ? ' · ' + o.note : '');
+      const e = S.envies.find(x => x.id === o.envie), g = o.obj ? S.objectif : null;
+      n = e ? e.nom : g ? g.titre : (o.note || 'Épargne'); sous = 'Mis de côté' + ((e || g) && o.note ? ' · ' + o.note : '');
     }
+    /* Plus d'en-tête par jour dans le carnet (Maëva, 22/12/2026) : la date passe en petit sous le nom */
+    sous = [sous, dateCourte(o.date)].filter(Boolean).join(' · ');
     /* Carnet (Maëva, 22/12/2026) : montants en gras, signe − devant les dépenses, revenus et épargne en bleu roi avec + */
     const signe = o.type === 'depense' ? '−' : '+';
     const m = `<span class="signe">${signe}</span>` + esc(eur(o.montant, true));
     return `<div class="op" data-a="operation" data-id="${o.id}"><div><div class="n">${esc(n)}</div>${sous ? `<div class="petit">${esc(sous)}</div>` : ''}</div><span class="chiffre${o.type === 'revenu' ? ' plus' : o.type === 'epargne' ? ' bleu' : ''}">${m}</span></div>`;
   }
   function pageCarnet() {
-    const mo = V.mois, courant = mo === moisDe(auj()), a = auj();
-    const h = enDate(a); h.setDate(h.getDate() - 1); const hier = iso(h);
+    const mo = V.mois, courant = mo === moisDe(auj());
     let ops = S.operations.filter(o => moisDe(o.date) === mo);
     if (V.filtre === 'depenses') ops = ops.filter(o => o.type === 'depense');
     else if (V.filtre === 'revenus') ops = ops.filter(o => o.type === 'revenu');
     else if (V.filtre === 'epargne') ops = ops.filter(o => o.type === 'epargne');
     ops.sort((x, y) => (x.date < y.date ? 1 : x.date > y.date ? -1 : (y.cree || 0) - (x.cree || 0)));
-    const groupes = [];
-    ops.forEach(o => { let g = groupes[groupes.length - 1]; if (!g || g.date !== o.date) { g = { date: o.date, ops: [] }; groupes.push(g); } g.ops.push(o); });
-    const html = groupes.map(g => {
-      const dep = somme(g.ops.filter(o => o.type === 'depense')), rev = somme(g.ops.filter(o => o.type === 'revenu'));
-      const tot = dep ? '−' + NBSP + eur(dep, true) : rev ? `<span class="bleu">+${NBSP}${esc(eur(rev, true))}</span>` : '';
-      const titre = g.date === a ? "AUJOURD'HUI" : g.date === hier ? 'HIER' : dateLongue(g.date).toUpperCase();
-      return `<div class="jour"><div class="entete"><span>${esc(titre)}</span><span>${tot}</span></div>${g.ops.map(ligneOp).join('')}</div>`;
-    }).join('');
+    /* À la place des jours (« AUJOURD'HUI » et leur montant), un seul TOTAL du mois (Maëva, 22/12/2026) :
+       total des revenus pour les revenus, total des dépenses pour les dépenses ; les deux (et l'épargne) dans « Tout ». */
+    const tot = t => somme(ops.filter(o => o.type === t));
+    const ligneTot = (k, t) => `<div class="total-l"><span class="k">${k}</span><span class="chiffre${t === 'depense' ? '' : ' bleu'}"><span class="signe">${t === 'depense' ? '−' : '+'}</span>${esc(eur(tot(t), true))}</span></div>`;
+    const seul = { depenses: 'depense', revenus: 'revenu', epargne: 'epargne' }[V.filtre];
+    const totaux = !ops.length ? '' : seul ? ligneTot('TOTAL', seul)
+      : [['revenu', 'TOTAL DES REVENUS'], ['depense', 'TOTAL DES DÉPENSES'], ['epargne', 'TOTAL MIS DE CÔTÉ']].filter(([t]) => tot(t)).map(([t, k]) => ligneTot(k, t)).join('');
+    const html = ops.length ? `<div class="totaux">${totaux}</div>${ops.map(ligneOp).join('')}` : '';
     const filtres = [['tout', 'TOUT'], ['depenses', 'DÉPENSES'], ['revenus', 'REVENUS'], ['epargne', 'ÉPARGNE']]
       .map(([k, n]) => `<button class="btn${V.filtre === k ? '' : ' gris'}" data-a="filtre" data-v="${k}">${n}</button>`).join('');
     return `<section class="page carnet">
@@ -889,15 +935,16 @@
   function feuilleMontant(type, op, dateDefaut) {
     const opts = type === 'depense' ? S.categories.map(c => ({ v: c.id, n: c.nom }))
       : type === 'revenu' ? SOURCES
-      : S.envies.filter(e => e.verse < e.cible || (op && e.id === op.envie)).map(e => ({ v: e.id, n: e.nom }));
-    /* Épargne (Maëva, 22/12/2026) : un montant va sur l'épargne totale ; l'envie est facultative */
-    let choix = op ? (type === 'depense' ? op.cat : type === 'revenu' ? op.source : op.envie) : null;
+      : (S.objectif && (S.objectif.actuel < S.objectif.cible || (op && op.obj)) ? [{ v: 'objectif', n: S.objectif.titre }] : [])
+        .concat(S.envies.filter(e => e.verse < e.cible || (op && e.id === op.envie)).map(e => ({ v: e.id, n: e.nom })));
+    /* Épargne (Maëva, 22/12/2026) : un montant va sur l'épargne totale ; le grand objectif ou une envie sont facultatifs */
+    let choix = op ? (type === 'depense' ? op.cat : type === 'revenu' ? op.source : (op.obj && S.objectif ? 'objectif' : op.envie)) : null;
     /* charge : la charge reconnue ; auto : le montant affiché est proposé (le clavier le remplace) */
     FS = { genre: 'montant', type, op, txt: op ? versTexte(op.montant) : '', choix, date: op ? op.date : (dateDefaut || auj()), charge: null, auto: false };
     const charges = (type === 'depense' && !op) ? chargesAPayer() : [];
     const rangCharges = charges.length ? `<div class="etiquette">DÉDUIRE UNE CHARGE</div><div class="charges"><div class="rang">${charges.map(x => `<button class="btn" data-a="charge-deduire" data-id="${x.p.id}">${esc(x.p.nom.toUpperCase())}<b>${esc(eur(x.p.montant))}</b></button>`).join('')}</div></div>` : '';
     const titre = { depense: op ? 'Ma dépense' : 'Nouvelle dépense', revenu: op ? 'Mon revenu' : 'Nouveau revenu', epargne: op ? 'Mon épargne' : 'Mettre de côté' }[type];
-    const etiq = { depense: 'CATÉGORIE, SI TU VEUX', revenu: 'TYPE', epargne: 'POUR UNE ENVIE, SI TU VEUX' }[type];
+    const etiq = { depense: 'CATÉGORIE, SI TU VEUX', revenu: 'TYPE', epargne: S.objectif ? 'POUR UN OBJECTIF, SI TU VEUX' : 'POUR UNE ENVIE, SI TU VEUX' }[type];
     const note = `<label class="champ"><span class="k">${type === 'depense' ? "C'EST QUOI" : 'NOTE'}</span><input class="v" id="m-note" maxlength="60" placeholder="${type === 'depense' ? 'café, courses, vernis…' : type === 'epargne' ? 'livret, compte épargne…' : 'facultatif'}" autocomplete="off" value="${esc(op ? op.note || '' : '')}"></label>`;
     const touches = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'eff']
       .map(t => `<button data-a="touche" data-v="${t}"${t === 'eff' ? ' class="eff" aria-label="Effacer"' : ''}>${t === 'eff' ? EFFACER : t}</button>`).join('');
@@ -983,12 +1030,17 @@
     const noteEl = $('#m-note'); const note = noteEl ? noteEl.value.trim() : '';
     const date = FS.date || auj(), type = FS.type, op = FS.op;
     if (type === 'epargne') {
-      const e = FS.choix ? S.envies.find(x => x.id === FS.choix) : null;
-      if (op) { const ancienne = S.envies.find(x => x.id === op.envie); if (ancienne) ancienne.verse = Math.max(0, ancienne.verse - op.montant); Object.assign(op, { montant: c, envie: e ? e.id : null, note, date }); }
-      else S.operations.push({ id: nouvelId(), cree: Date.now(), type: 'epargne', montant: c, envie: e ? e.id : null, note, date });
+      /* Vers le grand objectif (obj:true, s'ajoute à « déjà là »), vers une envie, ou sur l'épargne seule */
+      const g = FS.choix === 'objectif' ? S.objectif : null;
+      const e = !g && FS.choix ? S.envies.find(x => x.id === FS.choix) : null;
+      let x = op;
+      if (x) { retirerEpargne(x); Object.assign(x, { montant: c, envie: e ? e.id : null, note, date }); }
+      else { x = { id: nouvelId(), cree: Date.now(), type: 'epargne', montant: c, envie: e ? e.id : null, note, date }; S.operations.push(x); }
+      if (g) { x.obj = true; g.actuel += c; } else delete x.obj;
       if (e) e.verse += c;
       sauver(); fermerFeuille(); rendre();
-      message(e ? (e.verse >= e.cible ? `${e.nom} : c'est atteint. Bravo !` : `Il manque ${eur(e.cible - e.verse)} pour ${e.nom}.`) : `${eur(c)} mis de côté. Bravo.`);
+      const cible = g ? { nom: g.titre, a: g.actuel, c: g.cible } : e ? { nom: e.nom, a: e.verse, c: e.cible } : null;
+      message(cible ? (cible.a >= cible.c ? `${cible.nom} : c'est atteint. Bravo !` : `Il manque ${eur(cible.c - cible.a)} pour ${cible.nom}.`) : `${eur(c)} mis de côté. Bravo.`);
       return;
     }
     const champ = type === 'depense' ? { cat: FS.choix || null } : { source: FS.choix || 'autre' };
@@ -1019,7 +1071,7 @@
   function supprimerOp() {
     const o = FS.op;
     confirmer('Supprimer cette ligne de ton carnet ?', 'SUPPRIMER', () => {
-      if (o.type === 'epargne') { const e = S.envies.find(x => x.id === o.envie); if (e) e.verse = Math.max(0, e.verse - o.montant); }
+      if (o.type === 'epargne') retirerEpargne(o);
       /* Une charge déduite à la main et supprimée redevient à venir (sauf si son jour est passé : l'appli l'a comptée) */
       if (o.prel && o.main) { const p = S.prelevements.find(x => x.id === o.prel); if (p && !dueAuto(p, moisDe(o.date))) marquer(o.prel, moisDe(o.date), false); }
       S.operations = S.operations.filter(x => x !== o);
@@ -1111,17 +1163,20 @@
       champs: [
         { k: 'nom', label: 'MON ENVIE', type: 'texte', valeur: e ? e.nom : '', placeholder: 'Week-end à Positano', max: 32 },
         { k: 'cible', label: 'IL ME FAUT', type: 'montant', valeur: e ? e.cible : null, placeholder: '0 €' },
-        { k: 'verse', label: 'DÉJÀ DE CÔTÉ', type: 'montant', valeur: e ? e.verse : null, placeholder: '0 €' }
+        { k: 'verse', label: 'DÉJÀ DE CÔTÉ', type: 'montant', valeur: e ? e.verse : null, placeholder: '0 €' },
+        { k: 'accueil', label: 'SUR MON ACCUEIL', type: 'choix', valeur: e && S.surAccueil === e.id ? 'oui' : null, options: [{ v: 'oui', n: 'Afficher sur mon accueil' }] }
       ],
       ok: v => {
         if (!v.nom) return 'Donne-lui un nom.';
         const ci = centimes(v.cible), ve = centimes(v.verse);
         if (!ci) return 'Indique combien il te faut.';
         if (ve == null && v.verse) return 'Le montant déjà de côté ne se lit pas.';
-        if (e) Object.assign(e, { nom: v.nom, cible: ci, verse: ve || 0 }); else S.envies.push({ id: nouvelId(), nom: v.nom, cible: ci, verse: ve || 0 });
+        let x = e;
+        if (x) Object.assign(x, { nom: v.nom, cible: ci, verse: ve || 0 }); else { x = { id: nouvelId(), nom: v.nom, cible: ci, verse: ve || 0 }; S.envies.push(x); }
+        if (v.accueil === 'oui') S.surAccueil = x.id; else if (S.surAccueil === x.id) S.surAccueil = null;
         sauver();
       },
-      supprimer: e ? () => { S.envies = S.envies.filter(x => x !== e); sauver(); } : null,
+      supprimer: e ? () => { S.envies = S.envies.filter(x => x !== e); if (S.surAccueil === e.id) S.surAccueil = null; sauver(); } : null,
       supprTexte: e ? `Supprimer l'envie « ${e.nom} » ?` : ''
     });
   }
@@ -1134,7 +1189,8 @@
         { k: 'titre', label: 'MON OBJECTIF', type: 'texte', valeur: o ? o.titre : '', placeholder: 'Un coussin de sécurité', max: 34 },
         { k: 'cible', label: 'MONTANT', type: 'montant', valeur: o ? o.cible : null, placeholder: '0 €' },
         { k: 'actuel', label: 'DÉJÀ LÀ', type: 'montant', valeur: o ? o.actuel : null, placeholder: '0 €' },
-        { k: 'echeance', label: "D'ICI LE", type: 'date', valeur: o ? o.echeance : iso(d) }
+        { k: 'echeance', label: "D'ICI LE", type: 'date', valeur: o ? o.echeance : iso(d) },
+        { k: 'accueil', label: 'SUR MON ACCUEIL', type: 'choix', valeur: S.surAccueil === 'objectif' && o ? 'oui' : null, options: [{ v: 'oui', n: 'Afficher sur mon accueil' }] }
       ],
       ok: v => {
         const ci = centimes(v.cible), ac = centimes(v.actuel);
@@ -1142,11 +1198,27 @@
         if (ac == null && v.actuel) return 'Le montant déjà là ne se lit pas.';
         if (!/^\d{4}-\d{2}-\d{2}$/.test(v.echeance)) return 'Choisis une date.';
         S.objectif = { titre: v.titre || 'Mettre ' + eur(ci) + ' de côté', cible: ci, actuel: ac || 0, echeance: v.echeance };
+        if (v.accueil === 'oui') S.surAccueil = 'objectif'; else if (S.surAccueil === 'objectif') S.surAccueil = null;
         sauver();
       },
-      supprimer: o ? () => { S.objectif = null; sauver(); } : null,
+      /* Retiré : ses épargnes restent dans l'épargne totale, sans objectif ; l'accueil revient à la plus avancée */
+      supprimer: o ? () => { S.objectif = null; S.operations.forEach(x => { delete x.obj; }); if (S.surAccueil === 'objectif') S.surAccueil = null; sauver(); } : null,
       supprTexte: 'Retirer ton grand objectif ?'
     });
+  }
+  /* Choisir ce que l'accueil montre (Maëva, 22/12/2026) : un toucher choisit et ferme */
+  function feuilleSurAccueil() {
+    FS = { genre: 'accueil' };
+    const v = S.surAccueil, cur = (v === 'objectif' && S.objectif) || S.envies.some(e => e.id === v) ? v : '';
+    const etat = (a, c) => pctTxt(c > 0 ? Math.min(1, a / c) : 0) + ' · ' + eur(a) + ' sur ' + eur(c);
+    const ligne = (k, nom, sous) => `<div class="obj-l" data-a="accueil-choix" data-v="${esc(k)}"><span class="rond ${cur === k ? 'ok' : 'sans'}">${cur === k ? COCHE : ''}</span>
+        <div class="txt"><div class="n">${esc(nom)}</div><div class="petit">${esc(sous)}</div></div></div>`;
+    const p = prochaineEnvie(), l = [ligne('', 'La plus avancée', p ? "choisie par l'appli, aujourd'hui : " + p.nom : "choisie par l'appli")];
+    if (S.objectif) l.push(ligne('objectif', S.objectif.titre, 'mon grand objectif · ' + etat(S.objectif.actuel, S.objectif.cible)));
+    S.envies.forEach(e => l.push(ligne(e.id, e.nom, etat(e.verse, e.cible))));
+    ouvrirFeuille(`<div class="tete"><button class="fermer" data-a="fermer" aria-label="Fermer">${CROIX}</button><div class="script">Sur mon accueil</div></div>
+      <p class="intro">Choisis ce que tu veux garder sous les yeux.</p>
+      <div class="liste choix-accueil">${l.join('')}</div>`);
   }
   function feuilleVisee() {
     const o = S.objectif, conseil = (o && o.actuel < o.cible) ? parMois(o) : 0;
@@ -1473,6 +1545,13 @@
       case 'envie': feuilleEnvie(id); break;
       case 'envie-nouvelle': feuilleEnvie(); break;
       case 'objectif': feuilleObjectif(); break;
+      case 'sur-accueil': feuilleSurAccueil(); break;
+      case 'accueil-choix': {
+        S.surAccueil = v || null; sauver(); fermerFeuille(); rendre();
+        const sa = surAccueil();
+        message(!v ? 'Sur ton accueil : la plus avancée.' : 'Sur ton accueil : ' + (sa && sa.obj ? sa.obj.titre : sa ? sa.e.nom : '') + '.');
+        break;
+      }
       case 'pas': feuillePas(id); break;
       case 'pas-nouveau': feuillePas(); break;
       case 'pas-coche': { const p = S.pas.find(x => x.id === id); if (p) { p.fait = !p.fait; sauver(); rendre(); if (p.fait) message('Un pas de plus. Bravo.'); } break; }
@@ -1581,6 +1660,8 @@
     else if (e === 'reglages') feuilleReglages();
     else if (e === 'ajuster') feuilleAjuster();
     else if (e === 'objectif') feuilleObjectif();
+    else if (e === 'sur-accueil') feuilleSurAccueil();
+    else if (e === 'envie') feuilleEnvie((S.envies[0] || {}).id);
     else if (e === 'prelevement') feuillePrelevement();
     else if (e === 'message') message('Il te reste 43 € pour Beauté & soins.');
     else if (e === 'dialogue') confirmer('Supprimer cette ligne de ton carnet ?', 'SUPPRIMER', null);

@@ -5,7 +5,8 @@
 /* 22/12/2026 (Maëva) : textes plus foncés, polices inchangées. Avant : --ink #1E1416, --mute #8C8183, indications #CFC7C8.
    22/12/2026 au soir (Maëva) : petits textes plus grands et plus foncés (--mute #5E5456 avant) ; dépassement = montant en ROUGE (--rouge), « au-delà » en gras. */
 /* Revenus et épargne en bleu roi, façon Ralph Lauren (Maëva, 22/12/2026) : --bleu */
-:root { --bx:#4E0710; --ink:#140E10; --mute:#4F4548; --pale:#A39A9C; --or:#B08D57; --hair:#EFEAE8; --encre:#141012; --rouge:#C8102E; --bleu:#1D3C9E;
+/* Dépassement : rouge plus bordeaux, plus chic (Maëva, 22/12/2026 à 20 h 30) ; avant : #C8102E */
+:root { --bx:#4E0710; --ink:#140E10; --mute:#4F4548; --pale:#A39A9C; --or:#B08D57; --hair:#EFEAE8; --encre:#141012; --rouge:#9D2235; --bleu:#1D3C9E;
         --haut:env(safe-area-inset-top, 0px); --bas:env(safe-area-inset-bottom, 0px); --nav:48px; }
 body.photo { --haut:54px; --bas:34px; }
 * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -126,6 +127,15 @@ body.sans-onglets .page { min-height:calc(100dvh - var(--haut) - var(--bas)); }
 .envie .barre { margin-top:11px; }
 .envie .bas, .env .bas { display:flex; justify-content:space-between; margin-top:9px; }
 .envie.vide-envie .boutons { margin-top:12px; }
+/* Choisir ce que l'accueil montre : une envie ou le grand objectif (Maëva, 22/12/2026) */
+.envie .section .choisir { position:absolute; right:-6px; top:50%; transform:translateY(-50%); padding:10px 6px 10px calc(6px + .2em);
+                           font-size:9.5px; letter-spacing:.2em; color:var(--bx); font-weight:500; }
+.envie .section:has(.choisir) { padding-right:16px; }
+@media (max-width:380px) { .envie .section:has(.choisir) .script { font-size:25px; } }
+.choix-accueil { margin-top:18px; }
+.choix-accueil .obj-l { padding:13px 0 12px; }
+.choix-accueil .n { font-family:'Bodoni Moda', serif; font-style:italic; font-size:17px; font-variation-settings:'opsz' 18; }
+.epargne .env.gobj-e .bas + .bas { margin-top:4px; }
 .phrase { margin:auto 34px 0; padding-top:30px; text-align:center; }
 .phrase .k { font-size:9.5px; letter-spacing:.3em; padding-left:.3em; color:var(--mute); }
 .phrase .q { margin-top:9px; font-family:'Bodoni Moda', serif; font-style:italic; font-size:15px; line-height:1.45; font-variation-settings:'opsz' 14;
@@ -165,6 +175,7 @@ body.sans-onglets .page { min-height:calc(100dvh - var(--haut) - var(--bas)); }
 .env .haut { margin-bottom:11px; }
 .epargne .boutons { margin-top:32px; }
 .epargne .carte .boutons, .epargne .liste .boutons { margin-top:14px; }
+.epargne .carte .sous { padding:0 16px; text-wrap:balance; }
 /* Ma suggestion : la règle 50/30/20 */
 .sugg { padding-top:12px; }
 .regle-3 { display:grid; grid-template-columns:repeat(3, 1fr); text-align:center; border-top:1px solid var(--hair); border-bottom:1px solid var(--hair); padding:12px 0 10px; }
@@ -185,6 +196,12 @@ body.sans-onglets .page { min-height:calc(100dvh - var(--haut) - var(--bas)); }
 /* Montants du carnet en gras, signe − devant les dépenses (Maëva, 22/12/2026) */
 .carnet .op .chiffre { font-weight:700; }
 .carnet .op .chiffre .signe { font-family:'Jost', sans-serif; font-weight:400; margin-right:5px; }
+/* Un seul TOTAL du mois en haut du carnet, à la place des jours (Maëva, 22/12/2026) */
+.totaux { border-bottom:1px solid var(--or); padding-bottom:6px; }
+.total-l { display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:5px 0; }
+.total-l .k { font-size:10.5px; letter-spacing:.24em; font-weight:600; color:var(--ink); }
+.total-l .chiffre { font-size:22px; font-weight:700; }
+.total-l .chiffre .signe { font-family:'Jost', sans-serif; font-weight:400; margin-right:5px; }
 
 /* Plan */
 .plan .devise { margin-top:4px; }
