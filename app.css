@@ -219,8 +219,10 @@ body.sans-onglets .page { min-height:calc(100dvh - var(--haut) - var(--bas)); }
 .jour:first-child { margin-top:0; }
 .jour .entete span:last-child { letter-spacing:.08em; }
 /* Montants du carnet en gras, signe − devant les dépenses (Maëva, 22/12/2026) */
-.carnet .op .chiffre { font-weight:700; }
-.carnet .op .chiffre .signe { font-family:'Jost', sans-serif; font-weight:400; margin-right:5px; }
+.carnet .op .chiffre, .versements .op .chiffre { font-weight:700; }
+.carnet .op .chiffre .signe, .versements .op .chiffre .signe { font-family:'Jost', sans-serif; font-weight:400; margin-right:5px; }
+/* « Mes versements » (1.10) : mêmes lignes que le carnet, un toucher = modifier */
+.versements .op { cursor:pointer; }
 /* Un seul TOTAL du mois en haut du carnet, à la place des jours (Maëva, 22/12/2026) */
 .totaux { border-bottom:1px solid var(--or); padding-bottom:6px; }
 .total-l { display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:5px 0; }

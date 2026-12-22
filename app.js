@@ -772,11 +772,18 @@
         <div class="barre"><i style="width:${(pct(e) * 100).toFixed(1)}%"></i></div>
         <div class="bas"><span class="petit">${eur(e.verse)} sur ${eur(e.cible)}</span><span class="petit">${e.verse >= e.cible ? 'atteinte, bravo' : 'il manque ' + eur(e.cible - e.verse)}</span></div>
       </div>`).join('');
+    /* 1.10 (Maëva, 22/12/2026 à 22 h 18) : le gros chiffre de l'épargne en bordeaux, plus en bleu ;
+       « un moyen de modifier le montant qu'on a inscrit en épargne si on fait une erreur » : ses 3 derniers montants ici, un toucher = modifier ou supprimer */
+    const versements = versementsTries(), plus = versements.length > 3;
+    const blocVersements = versements.length ? `<div class="section"><div class="script">Mes versements</div></div>
+      <div class="liste versements">${versements.slice(0, 3).map(ligneOp).join('')}${plus ? ligneVers('versements', '', 'Tous mes versements', versements.length + ' montants notés', '') : ''}</div>
+      <p class="note toucher">Touche un montant pour le modifier ou le supprimer.</p>` : '';
     return `<section class="page epargne">
       <div class="tete"><div class="script">Mon épargne</div></div>
-      <div class="carte"><div class="in"><div class="label">MON ÉPARGNE TOTALE</div><div class="montant${total > 0 ? ' bleu' : ''}">${grand(total)}</div>
+      <div class="carte"><div class="in"><div class="label">MON ÉPARGNE TOTALE</div><div class="montant">${grand(total)}</div>
         <div class="sous">${esc(sousT)}</div>
         <div class="boutons" style="margin-top:16px"><button class="btn plein" data-a="verser">+ ÉPARGNE</button></div></div></div>
+      ${blocVersements}
       <div class="section"><div class="script">Mon grand objectif</div></div>
       <div class="liste">${grandObj}${ligneVers('onglet', 'plan', 'Mon plan', 'mes prochains pas et mes règles d\'or')}</div>
       <div class="section"><div class="script">Mon objectif d'épargne</div></div>
@@ -1281,7 +1288,7 @@
   }
   function supprimerOp() {
     const o = FS.op;
-    confirmer('Supprimer cette ligne de ton carnet ?', 'SUPPRIMER', () => {
+    confirmer(o.type === 'epargne' ? `Supprimer ces ${eur(o.montant)} de ton épargne ?` : 'Supprimer cette ligne de ton carnet ?', 'SUPPRIMER', () => {
       if (o.type === 'epargne') retirerEpargne(o);
       /* Une charge déduite à la main et supprimée redevient à venir (sauf si son jour est passé : l'appli l'a comptée) */
       if (o.prel && o.main) { const p = S.prelevements.find(x => x.id === o.prel); if (p && !dueAuto(p, moisDe(o.date))) marquer(o.prel, moisDe(o.date), false); }
@@ -1446,6 +1453,18 @@
     });
   }
   /* Choisir ce que l'accueil montre (Maëva, 22/12/2026) : un toucher choisit et ferme */
+  /* Tous les montants mis de côté, du plus récent au plus ancien (1.10) */
+  function versementsTries() {
+    return S.operations.filter(o => o.type === 'epargne')
+      .sort((x, y) => (x.date < y.date ? 1 : x.date > y.date ? -1 : (y.cree || 0) - (x.cree || 0)));
+  }
+  function feuilleVersements() {
+    FS = { genre: 'versements' };
+    const l = versementsTries();
+    ouvrirFeuille(`<div class="tete"><button class="fermer" data-a="fermer" aria-label="Fermer">${CROIX}</button><div class="script">Mes versements</div></div>
+      <p class="intro">Touche un montant pour le modifier ou le supprimer.</p>
+      <div class="liste versements">${l.map(ligneOp).join('') || '<p class="vide">Rien de mis de côté pour l\'instant.</p>'}</div>`);
+  }
   function feuilleSurAccueil() {
     FS = { genre: 'accueil' };
     const v = S.surAccueil, cur = (v === 'objectif' && S.objectif) || S.envies.some(e => e.id === v) ? v : '';
@@ -1884,6 +1903,7 @@
       case 'suggestion-ok': S.epargneVisee = Number(v) || null; sauver(); rendre(); message("C'est ton objectif d'épargne."); break;
       case 'filtre': V.filtre = v; rendre(); break;
       case 'voir-sugg': V.sugg = !V.sugg; rendre(); break;
+      case 'versements': feuilleVersements(); break;
       case 'voir-cats': V.catsOuvertes = !V.catsOuvertes; rendre(); break;
       case 'vue': V.vue = v; window.scrollTo(0, 0); rendre(); break;
       case 'annee': { const y = V.annee + Number(v); if (y >= Number(premierMois().slice(0, 4)) && y <= Number(auj().slice(0, 4))) { V.annee = y; rendre(); } break; }
@@ -2022,6 +2042,7 @@
     else if (e === 'ajuster') feuilleAjuster();
     else if (e === 'objectif') feuilleObjectif();
     else if (e === 'sur-accueil') feuilleSurAccueil();
+    else if (e === 'versements') feuilleVersements();
     else if (e === 'envie') feuilleEnvie((S.envies[0] || {}).id);
     else if (e === 'prelevement') feuillePrelevement();
     else if (e === 'message') message('Il te reste 43 € pour Beauté & soins.');
