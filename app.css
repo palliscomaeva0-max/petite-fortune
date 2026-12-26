@@ -182,6 +182,11 @@ body.sans-onglets .page { min-height:calc(100dvh - var(--haut) - var(--bas)); }
 .mm.total { border-bottom:0; border-top:1px solid rgba(176,141,87,.7); margin-top:-1px; }
 .mm.total .nom { font-weight:600; grid-column:span 2; }
 .mm.total .c.bx { font-weight:700; }
+/* « Mon budget total » du prévisionnel (1.12) : même filet doré que les autres totaux */
+.op.total-b { border-top:1px solid rgba(176,141,87,.7); }
+.op:has(+ .op.total-b) { border-bottom:0; }
+.op.total-b .n { font-weight:600; }
+.vide + .op.total-b { margin-top:14px; }
 /* Mon prévisionnel, rubrique à part (Maëva, 22/12/2026) : validation du mois, et « prévu ou réel » pour le mois en cours et les mois passés */
 .prevoir .note.toucher { margin-top:14px; }
 .prevoir .liste.pret { margin-top:26px; }

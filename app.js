@@ -9,7 +9,7 @@
   const P = new URLSearchParams(location.search);
   const PHOTO = P.has('photo');
   const DEMO = P.has('demo') ? (P.get('demo') || 'maquettes') : null;
-  const VERSION = '1.8 du 22/12/2026';
+  const VERSION = '1.12 du 26/12/2026';
 
   const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
   const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
@@ -598,6 +598,11 @@
     /* Aperçu plus simple : la liste des catégories est repliée en 1 ligne (le total, et ce qui change ce mois-là) ; un toucher la déplie */
     const changes = p.cats.filter(x => x.perso).map(x => x.c.nom);
     const resumeCats = changes.length ? `${changes.join(', ')} changé pour ${nm}` : `${p.cats.length} catégorie${p.cats.length > 1 ? 's' : ''}, comme chaque mois`;
+    /* 1.12 (Maëva, 26/12/2026 : « additionne les catégories et les dépenses non prévues, sinon je dois additionner moi-même le vrai montant de mon budget ») :
+       le montant des catégories est sur leur ligne, celui des dépenses en plus sur leur titre, et « Mon budget total » additionne les 2 (= colonne DÉPENSES du tableau).
+       Le titre MON BUDGET ne porte plus de montant : à côté de « EN PLUS », il se lisait comme le budget complet. */
+    const sousCats = resumeCats + (p.libres.length ? ' · charges comprises' : '');
+    const budgetTotal = p.depenses ? lp('Mon budget total', esc(eur(p.depenses)), p.extra && p.budget ? 'catégories et dépenses en plus' : '', '', 'bx fort').replace('class="op"', 'class="op total-b"') : '';
     const budget = p.cats.map(x => lp(x.c.nom, esc(eur(x.prevu)), sousCat(x), ` data-a="budget-mois" data-id="${x.c.id}"`)).join('')
       + p.libres.map(c => lp(c.nom, esc(eur(c.montant)), 'charge', ` data-a="prelevement" data-id="${c.id}"`)).join('');
     const enPlus = p.enPlus.map(x => lp(x.nom, esc(eur(x.montant)), 'en plus ce mois-là', ` data-a="prevue" data-id="${x.id}"`)).join('');
@@ -631,10 +636,11 @@
       <div class="liste">
         ${haut}
         ${blocEp}
-        <div class="entete suite"><span>MON BUDGET</span><span>${esc(eur(p.budget))}</span></div>
-        ${!budget ? '<p class="vide">Aucune catégorie pour l\'instant.</p>' : V.catsOuvertes ? budget + ligneVers('voir-cats', '', 'Replier mes catégories', '', '') : ligneVers('voir-cats', '', 'Mes catégories', resumeCats, '')}
+        <div class="entete suite"><span>MON BUDGET</span><span></span></div>
+        ${!budget ? '<p class="vide">Aucune catégorie pour l\'instant.</p>' : V.catsOuvertes ? budget + ligneVers('voir-cats', '', 'Replier mes catégories', '', esc(eur(p.budget)) + ' ') : ligneVers('voir-cats', '', 'Mes catégories', sousCats, esc(eur(p.budget)) + ' ')}
         <div class="entete suite"><span>EN PLUS CE MOIS-LÀ</span><span>${p.extra ? esc(eur(p.extra)) : ''}</span></div>
         ${enPlus || '<p class="vide">Un anniversaire, les soldes, un voyage : note ce qui arrive.</p>'}
+        ${budgetTotal}
       </div>
       ${p.cats.length && V.catsOuvertes ? `<p class="note toucher">${esc('Touche une catégorie pour changer son budget de ' + nm + ' seulement.')}</p>` : ''}
       <div class="boutons"><button class="btn plein" data-a="prevue-nouvelle">+ DÉPENSE PRÉVUE</button></div>
