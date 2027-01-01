@@ -5,7 +5,7 @@
   const P = new URLSearchParams(location.search);
   const PHOTO = P.has('photo');
   const DEMO = P.has('demo') ? (P.get('demo') || 'maquettes') : null;
-  const VERSION = '1.14 du 01/01/2027';
+  const VERSION = '1.15 du 01/01/2027';
   const CLE_GUIDE = 'petite-fortune.guide'; // le guide ouvert sur ce téléphone { code, sceau, contenu } : jamais dans la sauvegarde
 
   const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -788,6 +788,7 @@
 
   let GUIDE = null;
   const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const codeSimple = c => String(c).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, '');
   async function dechiffrer(enc, code) {
     const sub = crypto.subtle;
     const base = await sub.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveBits']);
@@ -817,19 +818,19 @@
   }
   async function actualiserGuide() {
     const g = DEMO ? null : guideGarde(); if (!g || !g.code) return;
-    try { const enc = await lireGuideEnc(); if (enc.mac === g.sceau) return; rangerGuide(g.code, enc, await dechiffrer(enc, g.code)); if (V.onglet === 'guide' && !FS) rendre(); } catch (e) { /* on garde celui du téléphone */ }
+    try { const enc = await lireGuideEnc(); if (enc.mac === g.sceau) return; rangerGuide(codeSimple(g.code), enc, await dechiffrer(enc, codeSimple(g.code))); if (V.onglet === 'guide' && !FS) rendre(); } catch (e) { /* on garde celui du téléphone */ }
   }
   function feuilleGuide() {
     FS = { genre: 'guide' };
     ouvrirFeuille(`<div class="tete"><button class="fermer" data-a="fermer" aria-label="Fermer">${CROIX}</button><div class="script">Mon guide 2027</div></div>
       <p class="intro">Il est à toi seule, donc il est protégé. Tape le code que tu as choisi.</p>
-      <div class="form"><label class="champ"><span class="k">MON CODE</span><input id="g-code" class="v" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></label></div>
+      <div class="form"><label class="champ"><span class="k">MON CODE</span><input id="g-code" class="v" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"><button type="button" class="voir-code" data-a="guide-voir">VOIR</button></label></div>
       <p class="erreur" id="g-erreur"></p>
       <div class="boutons valider"><button class="btn plein" id="g-ok" data-a="guide-ouvrir">OUVRIR MON GUIDE</button></div>
       <p class="note">Une seule fois sur ce téléphone. Ensuite, il s'ouvre tout seul, même sans internet.</p>`);
   }
   async function ouvrirGuide() {
-    const code = $('#g-code').value.trim(), er = $('#g-erreur'), ok = $('#g-ok');
+    const code = codeSimple($('#g-code').value), er = $('#g-erreur'), ok = $('#g-ok');
     if (!code) { er.textContent = 'Tape ton code.'; return; }
     er.textContent = ''; ok.textContent = "J'OUVRE…"; ok.disabled = true;
     try {
@@ -837,7 +838,7 @@
       rangerGuide(code, enc, await dechiffrer(enc, code));
       fermerFeuille(); allerGuide('');
     } catch (e) {
-      if ($('#g-ok')) { er.textContent = e && e.message === 'code' ? 'Ce code ne fonctionne pas.' : 'Pas de connexion : réessaie dans un instant.'; ok.textContent = 'OUVRIR MON GUIDE'; ok.disabled = false; }
+      if ($('#g-ok')) { er.textContent = e && e.message === 'code' ? 'Ce code ne fonctionne pas. Touche VOIR pour relire ce que tu as tap\u00e9.' : 'Pas de connexion : réessaie dans un instant.'; ok.textContent = 'OUVRIR MON GUIDE'; ok.disabled = false; }
     }
   }
   function allerGuide(ch) {
@@ -1927,6 +1928,7 @@
       }
       case 'guide': allerGuide(v); break;
       case 'guide-ouvrir': ouvrirGuide(); break;
+      case 'guide-voir': { const c = $('#g-code'), cache = c.type === 'password'; c.type = cache ? 'text' : 'password'; $('.voir-code').textContent = cache ? 'CACHER' : 'VOIR'; break; }
       case 'guide-idee': feuilleEnvie(null, v); break;
       case 'guide-etape': { const f = suiviGuide().faits; if (f[id]) delete f[id]; else f[id] = auj(); sauver(); rendre(); if (f[id]) message('Une étape de plus. Bravo.'); break; }
       case 'guide-suivi': {

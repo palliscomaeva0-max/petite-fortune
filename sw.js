@@ -1,4 +1,4 @@
-const VERSION = 'pf-2027-01-01-16';
+const VERSION = 'pf-2027-01-01-17';
 const POLICES = 'pf-polices';
 const FICHIERS = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'guide.enc',
   'icones/apple-touch-icon.png', 'icones/icone-192.png', 'icones/icone-512.png'];
