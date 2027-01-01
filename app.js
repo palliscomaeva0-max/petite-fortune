@@ -9,7 +9,8 @@
   const P = new URLSearchParams(location.search);
   const PHOTO = P.has('photo');
   const DEMO = P.has('demo') ? (P.get('demo') || 'maquettes') : null;
-  const VERSION = '1.12 du 26/12/2026';
+  const VERSION = '1.13 du 01/01/2027';
+  const CLE_GUIDE = 'petite-fortune.guide'; // le guide ouvert sur ce téléphone { code, sceau, contenu } : jamais dans la sauvegarde
 
   const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
   const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
@@ -18,7 +19,7 @@
   /* « Prévoir » devient une rubrique à part, juste après le Budget (Maëva, 22/12/2026 : « une rubrique prévisionnel ») */
   /* Aperçu « plus simple » (avis de Dario, 22/12/2026) : 5 onglets ; le carnet s'ouvre depuis Budget, le plan depuis Épargne */
   const ONGLETS = [['accueil', 'ACCUEIL'], ['budget', 'BUDGET'], ['prevoir', 'PRÉVOIR'], ['epargne', 'ÉPARGNE'], ['bilan', 'BILAN']];
-  const PARENT = { carnet: 'budget', plan: 'epargne' };
+  const PARENT = { carnet: 'budget', plan: 'epargne', guide: 'accueil' };
 
   /* Les phrases d'inspiration (documents/Projets/Petite Fortune - phrases d'inspiration). Une par jour, dans l'ordre. */
   const PHRASES = [
@@ -111,7 +112,8 @@
        eps = l'épargne prévue du mois, une par ligne { id, nom, montant, pour: 'objectif' | id d'une envie | null } (1.7) ; epargne = toujours leur total
        surAccueil = ce que l'accueil montre : l'id d'une envie, 'objectif' (le grand objectif) ou null (la plus avancée) (22/12/2026)
        Une épargne versée au grand objectif porte obj:true et s'ajoute à objectif.actuel */
-    return { v: 1, pret: false, prenom: '', depuis: null, categories: [], operations: [], prelevements: [], payes: {}, envies: [], objectif: null, pas: [], regles: [], epargneVisee: null, points: {}, prevus: {}, prevues: [], surAccueil: null, masque: false, masqueAvec: '🍸' };
+    return { v: 1, pret: false, prenom: '', depuis: null, categories: [], operations: [], prelevements: [], payes: {}, envies: [], objectif: null, pas: [], regles: [], epargneVisee: null, points: {}, prevus: {}, prevues: [], surAccueil: null, masque: false, masqueAvec: '🍸',
+      guide: { suivi: {}, faits: {} } }; // ce qu'elle coche dans son guide (1.13) ; le tri d'une envie est sur l'envie (tri: 'oui' | 'tard' | 'non')
   }
   function suggestionsPlan(s) {
     s.pas = [
@@ -371,7 +373,7 @@
   function rendre() {
     if (!S.pret) { if (MR) rendreMR(); return; }
     montrerOnglets(true);
-    const f = { accueil: pageAccueil, budget: pageBudget, prevoir: pagePrevoir, epargne: pageEpargne, carnet: pageCarnet, plan: pagePlan, bilan: pageBilan }[V.onglet] || pageAccueil;
+    const f = { accueil: pageAccueil, budget: pageBudget, prevoir: pagePrevoir, epargne: pageEpargne, carnet: pageCarnet, plan: pagePlan, bilan: pageBilan, guide: pageGuide }[V.onglet] || pageAccueil;
     $('#app').innerHTML = f();
     const actif = PARENT[V.onglet] || V.onglet;
     $('#onglets').innerHTML = ONGLETS.map(([k, n]) => `<button class="tab${actif === k ? ' actif' : ''}" data-a="onglet" data-v="${k}">${n}</button>`).join('');
@@ -426,6 +428,7 @@
       ${carte}
       <div class="boutons accueil"><button class="btn plein" data-a="depense">+ DÉPENSE</button><button class="btn" data-a="revenu">+ REVENU</button><button class="btn" data-a="avenir">À VENIR</button></div>
       ${envie}
+      <div class="liste vers-guide">${ligneVers('guide', '', 'Mon guide 2027', '')}</div>
       ${phrase}
     </section>`;
   }
@@ -878,6 +881,147 @@
       <div class="liste">${pas || '<p class="vide">Un petit pas, une date.</p>'}</div>
       <div class="section"><div class="script">Mes règles d'or</div><button class="plus" data-a="regle-nouvelle" aria-label="Ajouter une règle">+</button></div>
       <div class="liste">${regles || "<p class=\"vide\">Si… alors… : une décision prise à l'avance.</p>"}</div>
+    </section>`;
+  }
+
+  /* ---------- Mon guide (Maëva, 01/01/2027 : « mettre mon guide 2027 pour être chic sur mon appli ») ----------
+     L'adresse de l'appli est publique : le texte du guide arrive chiffré (guide.enc) et s'ouvre avec son code, une seule fois par téléphone.
+     Aucune phrase personnelle dans ce fichier. Le contenu ouvert reste sur le téléphone (CLE_GUIDE), ce qu'elle coche est dans S.guide. */
+  let GUIDE = null;
+  const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  async function dechiffrer(enc, code) {
+    const sub = crypto.subtle;
+    const base = await sub.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveBits']);
+    const bits = new Uint8Array(await sub.deriveBits({ name: 'PBKDF2', salt: b64(enc.sel), iterations: enc.iter, hash: 'SHA-256' }, base, 512));
+    const iv = b64(enc.iv), data = b64(enc.data);
+    const kMac = await sub.importKey('raw', bits.slice(32), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+    const tout = new Uint8Array(iv.length + data.length); tout.set(iv); tout.set(data, iv.length);
+    if (!(await sub.verify('HMAC', kMac, b64(enc.mac), tout))) throw new Error('code');
+    const kAes = await sub.importKey('raw', bits.slice(0, 32), { name: 'AES-CBC' }, false, ['decrypt']);
+    return JSON.parse(new TextDecoder().decode(await sub.decrypt({ name: 'AES-CBC', iv }, kAes, data)));
+  }
+  async function lireGuideEnc() {
+    if (window.ENC_ESSAI) return window.ENC_ESSAI;
+    const r = await fetch('guide.enc'); if (!r.ok) throw new Error('reseau');
+    return r.json();
+  }
+  function guideGarde() { try { return JSON.parse(localStorage.getItem(CLE_GUIDE) || 'null'); } catch (e) { return null; } }
+  function guide() {
+    if (GUIDE) return GUIDE;
+    if (DEMO) return (GUIDE = window.GUIDE_ESSAI || null);
+    const g = guideGarde();
+    return (GUIDE = (g && g.contenu) || null);
+  }
+  function rangerGuide(code, enc, contenu) {
+    GUIDE = contenu;
+    if (!DEMO) try { localStorage.setItem(CLE_GUIDE, JSON.stringify({ code, sceau: enc.mac, contenu })); } catch (e) { /* plus de place : le guide reste ouvert jusqu'à la fermeture */ }
+  }
+  /* Un guide mis à jour en ligne remplace celui du téléphone, sans redemander le code */
+  async function actualiserGuide() {
+    const g = DEMO ? null : guideGarde(); if (!g || !g.code) return;
+    try { const enc = await lireGuideEnc(); if (enc.mac === g.sceau) return; rangerGuide(g.code, enc, await dechiffrer(enc, g.code)); if (V.onglet === 'guide' && !FS) rendre(); } catch (e) { /* on garde celui du téléphone */ }
+  }
+  function feuilleGuide() {
+    FS = { genre: 'guide' };
+    ouvrirFeuille(`<div class="tete"><button class="fermer" data-a="fermer" aria-label="Fermer">${CROIX}</button><div class="script">Mon guide 2027</div></div>
+      <p class="intro">Il est à toi seule, donc il est protégé. Ton code est le même que pour Haute Courtière.</p>
+      <div class="form"><label class="champ"><span class="k">MON CODE</span><input id="g-code" class="v" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></label></div>
+      <p class="erreur" id="g-erreur"></p>
+      <div class="boutons valider"><button class="btn plein" id="g-ok" data-a="guide-ouvrir">OUVRIR MON GUIDE</button></div>
+      <p class="note">Une seule fois sur ce téléphone. Ensuite, il s'ouvre tout seul, même sans internet.</p>`);
+  }
+  async function ouvrirGuide() {
+    const code = $('#g-code').value.trim(), er = $('#g-erreur'), ok = $('#g-ok');
+    if (!code) { er.textContent = 'Tape ton code.'; return; }
+    er.textContent = ''; ok.textContent = "J'OUVRE…"; ok.disabled = true;
+    try {
+      const enc = await lireGuideEnc();
+      rangerGuide(code, enc, await dechiffrer(enc, code));
+      fermerFeuille(); allerGuide('');
+    } catch (e) {
+      if ($('#g-ok')) { er.textContent = e && e.message === 'code' ? 'Ce code ne fonctionne pas.' : 'Pas de connexion : réessaie dans un instant.'; ok.textContent = 'OUVRIR MON GUIDE'; ok.disabled = false; }
+    }
+  }
+  function allerGuide(ch) {
+    if (!guide()) { feuilleGuide(); return; }
+    V.onglet = 'guide'; V.chapitre = ch || null; V.prevoir = null; window.scrollTo(0, 0); rendre();
+  }
+  const suiviGuide = () => { const g = S.guide || (S.guide = {}); g.suivi = g.suivi || {}; g.faits = g.faits || {}; return g; };
+  /* Texte du guide : **gras** seulement ; un montant privé suit le masque de l'appli */
+  const gx = (t, prive) => esc(prive && S.masque ? String(t).replace(/\d[\d\s  ]*€/g, masque()) : t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/ ([:;!?»€])/g, NBSP + '$1').replace(/(\d) (?=[a-zà-ÿ])/g, '$1' + NBSP).replace(/« /g, '«' + NBSP);
+  const jours = (a, b) => Math.round((enDate(b) - enDate(a)) / 86400000);
+  const prochaineEtape = () => guide().etapes.find(e => e.d >= auj() && !suiviGuide().faits[e.id]);
+  const dansJours = e => { const n = jours(auj(), e.d); return e.mois ? '' : n === 0 ? "aujourd'hui" : n === 1 ? 'demain' : `dans ${n} jours`; };
+  /* L'épargne du mois se coche toute seule dès qu'un versement est noté */
+  const epargneDuMois = mo => somme(S.operations.filter(o => o.type === 'epargne' && moisDe(o.date) === mo));
+  function suiviFait(mo, i) { return !!((suiviGuide().suivi[mo] || [])[i]) || (i === 2 && epargneDuMois(mo) > 0); }
+  const TRIS = [['oui', 'OUI'], ['tard', 'PLUS TARD'], ['non', 'NON']];
+  function envieParMois(e) { const a = guide().annee + '-12', n = Math.max(1, rang(a) - rang(moisDe(auj())) + 1); return Math.ceil(Math.max(0, e.cible - e.verse) / n / 100) * 100; }
+  function blocEnvies() {
+    const oui = S.envies.filter(e => e.tri === 'oui' && e.verse < e.cible), total = oui.reduce((t, e) => t + envieParMois(e), 0);
+    const lignes = S.envies.map(e => {
+      const sous = e.verse >= e.cible ? 'atteinte, bravo' : e.tri === 'oui' ? `${eur(envieParMois(e))} par mois d'ici décembre` : 'il manque ' + eur(e.cible - e.verse);
+      return `<div class="g-envie"><div class="haut" data-a="envie" data-id="${e.id}"><span class="n">${esc(e.nom)}</span><span class="chiffre">${esc(eur(e.cible))}</span></div>
+        <div class="petit">${esc(sous)}</div>
+        <div class="boutons">${TRIS.map(([k, n]) => `<button class="btn ${e.tri === k ? 'plein' : 'gris'}" data-a="guide-tri" data-id="${e.id}" data-v="${k}">${n}</button>`).join('')}</div></div>`;
+    }).join('');
+    const idees = (guide().idees || []).filter(x => !S.envies.some(e => simple(e.nom).includes(x.mot)));
+    return `<div class="liste">${lignes || '<p class="vide">Note ta 1re envie, avec son prix.</p>'}</div>
+      ${total ? `<div class="carte"><div class="in"><div class="label">MES OUI</div><div class="g-date">${esc(eur(total))}</div><div class="sous">à mettre de côté chaque mois, d'ici décembre</div></div></div>` : ''}
+      ${idees.length ? `<div class="g-texte"><h3>À ajouter avec leur prix</h3></div><div class="liste">${idees.map(x => ligneVers('guide-idee', x.nom, x.nom, '')).join('')}</div>` : ''}
+      <div class="boutons g-bouton"><button class="btn" data-a="envie-nouvelle">+ ENVIE</button></div>`;
+  }
+  function blocGuide(b) {
+    const g = guide(), p = b.prive, titre = b.titre ? `<h3>${gx(b.titre)}</h3>` : '';
+    switch (b.b) {
+      case 'images': return `<div class="g-images">${b.images.map(i => `<img src="${i}" alt="">`).join('')}</div>`;
+      case 'bandeau': return `<div class="g-bandeau"><img src="${b.image}" alt=""><p class="petit">${gx(b.legende)}</p></div>`;
+      case 'codes': return `<div class="liste g-codes">${b.items.map(([t, x]) => `<div><h3>${gx(t)}</h3><p>${gx(x)}</p></div>`).join('')}</div>`;
+      case 'carte': return `<div class="carte g-carte${b.centre ? ' centre-g' : ''}"><div class="in">${titre}${b.lignes.map(x => `<p>${gx(x, p)}</p>`).join('')}${b.petit ? `<p class="petit">${gx(b.petit)}</p>` : ''}</div></div>`;
+      case 'texte': return `<div class="g-texte">${titre}${b.lignes.map(x => `<p>${gx(x)}</p>`).join('')}</div>`;
+      case 'numeros': return `<div class="g-texte">${titre}${b.intro ? `<p>${gx(b.intro)}</p>` : ''}<ol>${b.items.map(x => `<li><span>${gx(x)}</span></li>`).join('')}</ol></div>`;
+      case 'objectifs': return `<div class="liste g-codes">${b.items.map(([t, x, pr], i) => `<div><h3>${i + 1}. ${gx(t)}</h3><p>${gx(x)}</p><p class="petit"><b>Ma preuve</b> ${gx(pr)}</p></div>`).join('')}</div>`;
+      case 'si': return `<div class="liste">${b.items.map(([s, a]) => `<div class="regle g-si"><span class="k">SI</span><span class="v">${gx(s)}</span><span class="k">ALORS</span><span class="v">${gx(a)}</span></div>`).join('')}</div>`;
+      case 'lignes': return `<div class="g-texte">${titre}</div><div class="liste">${b.items.map(([k, x]) => `<div class="g-ligne"><span>${gx(k)}</span><div>${gx(x)}</div></div>`).join('')}</div>`;
+      case 'tableau': return `<div class="liste g-tab${b.forte ? ' forte' : ''}">${b.intro ? `<p class="petit">${gx(b.intro)}</p>` : ''}<table><tr>${b.tetes.map(x => `<th>${gx(x)}</th>`).join('')}</tr>${b.lignes.map(l => `<tr>${l.map(x => `<td>${gx(x, p)}</td>`).join('')}</tr>`).join('')}${b.total ? `<tr class="t">${b.total.map(x => `<td>${gx(x, p)}</td>`).join('')}</tr>` : ''}</table></div>`;
+      case 'bouton': return `<div class="boutons g-bouton"><button class="btn" data-a="${esc(b.a)}">${esc(b.label)}</button></div>`;
+      case 'source': return `<p class="g-source">${gx(b.texte)}</p>`;
+      case 'envies': return blocEnvies();
+      case 'etapes': {
+        const pr = prochaineEtape();
+        return `<div class="liste">${g.etapes.map(e => { const f = !!suiviGuide().faits[e.id];
+          return `<div class="obj-l g-etape${f ? ' passe' : ''}" data-a="guide-etape" data-id="${e.id}"><span class="rond${f ? ' ok' : ''}">${f ? COCHE : ''}</span><div class="txt"><div class="n">${gx(e.q)}</div><div class="petit">${gx(e.t)}</div></div>${pr === e && dansJours(e) ? `<span class="etat ok">${esc(dansJours(e).toUpperCase())}</span>` : ''}</div>`; }).join('')}</div>
+          <p class="note toucher">Touche une ligne quand c'est fait.</p>`;
+      }
+      case 'suivi': {
+        const ici = moisDe(auj());
+        return `<div class="liste g-suivi"><div class="tetes"><span></span>${g.suivi.map(x => `<span>${esc(x.toUpperCase())}</span>`).join('')}</div>${MOIS.map((n, i) => { const mo = g.annee + '-' + pad(i + 1);
+          return `<div class="rangee${mo === ici ? ' ici' : ''}"><span class="n">${Maj(n)}</span>${g.suivi.map((x, c) => { const f = suiviFait(mo, c); return `<button data-a="guide-suivi" data-v="${mo}" data-i="${c}" aria-label="${esc(x + ', ' + n)}"><span class="rond${f ? ' ok' : ''}">${f ? COCHE : ''}</span></button>`; }).join('')}</div>`; }).join('')}</div>
+          <p class="note toucher">L'épargne se coche toute seule dès que tu notes un versement.</p>`;
+      }
+      default: return '';
+    }
+  }
+  function pageGuide() {
+    const g = guide(); if (!g) { V.onglet = 'accueil'; return pageAccueil(); }
+    const c = V.chapitre && g.chapitres[V.chapitre];
+    if (c) {
+      const ordre = g.parties.reduce((t, x) => t.concat(x.chapitres), []), suite = ordre[ordre.indexOf(V.chapitre) + 1], s = suite && g.chapitres[suite];
+      return `<section class="page guide">
+        <button class="retour" data-a="guide" data-v="">‹ MON GUIDE</button>
+        <div class="tete"><div class="script${c.titre.length > 15 ? ' long' : ''}">${gx(c.titre)}</div></div>
+        <div class="devise">${gx(c.devise)}</div>
+        ${c.blocs.map(blocGuide).join('')}
+        ${s ? `<div class="liste g-suite">${ligneVers('guide', suite, s.ligne.replace(/’/g, "'"), 'la page suivante')}</div>` : ''}
+      </section>`;
+    }
+    const e = prochaineEtape();
+    return `<section class="page guide">
+      ${retour('accueil', 'ACCUEIL')}
+      <div class="tete"><div class="script">${gx(g.titre)}</div></div>
+      <div class="devise">${gx(g.devise)}</div>
+      ${e ? `<div class="carte" data-a="guide" data-v="pas"><div class="in"><div class="label">MA PROCHAINE ÉTAPE</div><div class="g-date">${gx(e.q)}</div><div class="sous">${gx(e.t)}</div>${dansJours(e) ? `<div class="petit">${esc(dansJours(e))}</div>` : ''}</div></div>` : ''}
+      ${g.parties.map(x => `<div class="section"><div class="script">${gx(x.titre)}</div></div><div class="liste">${x.chapitres.map(k => ligneVers('guide', k, g.chapitres[k].ligne, g.chapitres[k].sous)).join('')}</div>`).join('')}
     </section>`;
   }
 
@@ -1412,12 +1556,12 @@
       merci: 'Ton budget est à jour.'
     });
   }
-  function feuilleEnvie(eid) {
+  function feuilleEnvie(eid, nom) {
     const e = S.envies.find(x => x.id === eid);
     feuilleForm({
       titre: e ? 'Mon envie' : 'Nouvelle envie',
       champs: [
-        { k: 'nom', label: 'MON ENVIE', type: 'texte', valeur: e ? e.nom : '', placeholder: 'Week-end à Positano', max: 32 },
+        { k: 'nom', label: 'MON ENVIE', type: 'texte', valeur: e ? e.nom : (nom || ''), placeholder: 'Week-end à Positano', max: 32 },
         { k: 'cible', label: 'IL ME FAUT', type: 'montant', valeur: e ? e.cible : null, placeholder: '0 €' },
         { k: 'verse', label: 'DÉJÀ DE CÔTÉ', type: 'montant', valeur: e ? e.verse : null, placeholder: '0 €' },
         { k: 'accueil', label: 'SUR MON ACCUEIL', type: 'choix', valeur: e && S.surAccueil === e.id ? 'oui' : null, options: [{ v: 'oui', n: 'Afficher sur mon accueil' }] }
@@ -1937,6 +2081,18 @@
         message(!v ? 'Sur ton accueil : la plus avancée.' : 'Sur ton accueil : ' + (sa && sa.obj ? sa.obj.titre : sa ? sa.e.nom : '') + '.');
         break;
       }
+      /* Mon guide (1.13) */
+      case 'guide': allerGuide(v); break;
+      case 'guide-ouvrir': ouvrirGuide(); break;
+      case 'guide-idee': feuilleEnvie(null, v); break;
+      case 'guide-etape': { const f = suiviGuide().faits; if (f[id]) delete f[id]; else f[id] = auj(); sauver(); rendre(); if (f[id]) message('Une étape de plus. Bravo.'); break; }
+      case 'guide-suivi': {
+        const i = Number(el.dataset.i), s = suiviGuide().suivi;
+        if (i === 2 && epargneDuMois(v) > 0) { message(`Coché tout seul : ${eur(epargneDuMois(v))} de côté en ${nomMois(v)}.`); break; }
+        const l = s[v] || (s[v] = [false, false, false]); l[i] = !l[i]; sauver(); rendre();
+        break;
+      }
+      case 'guide-tri': { const e = S.envies.find(x => x.id === id); if (e) { if (e.tri === v) delete e.tri; else e.tri = v; sauver(); rendre(); } break; }
       case 'pas': feuillePas(id); break;
       case 'pas-nouveau': feuillePas(); break;
       case 'pas-coche': { const p = S.pas.find(x => x.id === id); if (p) { p.fait = !p.fait; sauver(); rendre(); if (p.fait) message('Un pas de plus. Bravo.'); } break; }
@@ -1979,7 +2135,7 @@
       case 'exporter': exporter(); break;
       case 'importer': case 'restaurer': $('#fichier').click(); break;
       case 'effacer': confirmer("Effacer tous tes chiffres de ce téléphone ? Fais d'abord une sauvegarde si tu veux les garder.", 'TOUT EFFACER', () => {
-        S = vide(); try { localStorage.removeItem(CLE); } catch (e) { /* rien */ } fermerFeuille(); $('#app').innerHTML = ''; montrerOnglets(false); ouverture(); });
+        S = vide(); GUIDE = null; try { localStorage.removeItem(CLE); localStorage.removeItem(CLE_GUIDE); } catch (e) { /* rien */ } fermerFeuille(); $('#app').innerHTML = ''; montrerOnglets(false); ouverture(); });
         break;
       case 'commencer': fermerOuverture(); miseEnRoute(1); break;
       case 'mr-suivant': miseEnRoute(MR.etape + 1); break;
@@ -2005,6 +2161,7 @@
     if (MR && t.dataset && t.dataset.mr) lireMR(t);
     else if (t.id === 'm-note' && FS && FS.genre === 'montant') reconnaitre();
   });
+  document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.id === 'g-code') { ev.preventDefault(); ouvrirGuide(); } });
   document.addEventListener('change', ev => {
     const t = ev.target;
     if (t.id === 'm-date' && FS) { FS.date = t.value || auj(); majDate(); }
@@ -2040,6 +2197,7 @@
       if (e === 'depart3') { Object.assign(MR.prels[0], { nom: 'Forfait téléphone', montant: '15', jour: '24' }); rendreMR(); }
       return;
     }
+    if (e === 'guide') { allerGuide(P.get('chapitre')); if (!guide()) rendre(); return; }
     if (ONGLETS.some(o => o[0] === e) || PARENT[e]) { V.onglet = e; rendre(); return; }
     rendre();
     if (e === 'depense') {
@@ -2065,6 +2223,7 @@
     if (PHOTO) { photo(); return; }
     if (S.pret) rendre();
     ouverture();
+    actualiserGuide();
     if ('serviceWorker' in navigator && location.protocol === 'https:' && !DEMO) {
       const avait = !!navigator.serviceWorker.controller;
       let recharge = false;

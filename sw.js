@@ -1,9 +1,9 @@
 /* Petite Fortune : fonctionnement sans internet.
    Les fichiers de l'appli sont gardés sur le téléphone ; les polices de Google le sont à la première ouverture.
    Changer VERSION à chaque mise en ligne : le téléphone prend alors la nouvelle version à l'ouverture suivante. */
-const VERSION = 'pf-2026-12-26-14';
+const VERSION = 'pf-2027-01-01-15';
 const POLICES = 'pf-polices';
-const FICHIERS = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest',
+const FICHIERS = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'guide.enc',
   'icones/apple-touch-icon.png', 'icones/icone-192.png', 'icones/icone-512.png'];
 
 /* cache: 'reload' : toujours les fichiers neufs du serveur, jamais la copie du navigateur (GitHub Pages la garde 10 minutes :
@@ -14,7 +14,7 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
-    .then(cles => Promise.all(cles.filter(k => k !== VERSION && k !== POLICES).map(k => caches.delete(k))))
+    .then(cles => Promise.all(cles.filter(k => k.startsWith('pf-') && k !== VERSION && k !== POLICES).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 

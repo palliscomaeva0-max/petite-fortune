@@ -472,3 +472,71 @@ body.photo .message, body.photo .faux-home { left:195px; }
 .retour { display:block; margin:4px 0 -8px; padding:8px 0; font-size:12px; letter-spacing:.14em; color:var(--bx); background:none; border:0; }.retour { margin:4px 32px -8px; }
 .filtres .btn { padding:0 10px 0 calc(10px + .1em); letter-spacing:.1em; }
 .total-l .k { font-size:12px; letter-spacing:.12em; }
+
+/* ---------- Mon guide 2027 (1.13, 01/01/2027) : mêmes filets, mêmes polices, rien de coloré en fond ---------- */
+.accueil .envie { margin-top:32px; }
+.liste.vers-guide { margin-top:22px; }
+.liste.vers-guide .op { border-top:1px solid var(--hair); padding:10px 0 9px; }
+.guide .tete { margin-top:16px; }
+.guide .tete .script.long { font-size:36px; }
+.guide .devise { margin:6px 32px 0; }
+.guide .section { margin-top:30px; }
+.guide .section + .liste { margin-top:4px; }
+.guide .carte { margin-top:26px; }
+.guide .carte .sous { padding:0 16px; }
+.guide .carte .sous + .petit { margin-top:4px; }
+.g-date { margin-top:12px; font-family:'Bodoni Moda', serif; font-weight:500; font-size:40px; line-height:1.05; color:var(--bx); font-variation-settings:'opsz' 24; white-space:nowrap; }
+.guide h3 { font-family:'Bodoni Moda', serif; font-weight:700; font-size:19px; line-height:1.3; color:var(--bx); font-variation-settings:'opsz' 14; }
+.guide p, .guide li { font-size:17px; line-height:1.5; }
+.guide p.petit { font-size:14.5px; }
+.guide p b, .guide li b { font-weight:600; color:var(--ink); }
+.g-images { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; margin:24px 32px 0; }
+.g-images img { display:block; width:100%; height:138px; object-fit:cover; }
+.g-bandeau { margin:24px 32px 0; text-align:center; }
+.g-bandeau img { display:block; width:100%; height:190px; object-fit:cover; object-position:50% 62%; }
+.g-bandeau p { margin-top:6px; }
+.g-codes { margin-top:16px; }
+.g-codes > div { padding:14px 0 13px; border-bottom:1px solid var(--hair); }
+.g-codes p { margin-top:3px; }
+.g-codes p.petit { margin-top:8px; }
+.g-codes p.petit b { display:block; }
+.g-carte .in { padding:20px 20px 20px; text-align:left; }
+.g-carte p + p, .g-carte h3 + p { margin-top:7px; }
+.g-carte.centre-g .in { text-align:center; text-wrap:balance; }
+.g-texte { margin:28px 32px 0; }
+.g-texte h3 + p, .g-texte p + p { margin-top:6px; }
+.g-texte + .liste { margin-top:4px; }
+.g-texte ol { list-style:none; counter-reset:g; margin-top:4px; }
+.g-texte li { counter-increment:g; display:flex; gap:14px; padding:11px 0 10px; border-bottom:1px solid var(--hair); }
+.g-texte li::before { content:counter(g); flex:none; width:16px; font-family:'Bodoni Moda', serif; font-weight:500; font-size:24px; line-height:1.05; color:var(--bx); }
+.guide .regle.g-si { padding:13px 0 12px; grid-template-columns:66px 1fr; row-gap:4px; }
+.guide .regle.g-si .v { font-size:17.5px; line-height:1.4; }
+.guide .devise + .liste { margin-top:16px; }
+.g-ligne { display:grid; grid-template-columns:96px 1fr; gap:10px; padding:12px 0 11px; border-bottom:1px solid var(--hair); font-size:16px; line-height:1.4; align-items:baseline; }
+.g-ligne span { font-family:'Bodoni Moda', serif; font-weight:700; color:var(--bx); font-variation-settings:'opsz' 14; }
+.g-tab { margin-top:28px; }
+.g-tab table { width:100%; border-collapse:collapse; margin-top:4px; }
+.g-tab th { font-weight:400; font-size:14px; color:var(--mute); text-align:right; padding:4px 0 8px; border-bottom:1px solid rgba(176,141,87,.7); }
+.g-tab td { text-align:right; font-size:16px; padding:10px 0 9px; border-bottom:1px solid var(--hair); white-space:nowrap; }
+.g-tab th:first-child, .g-tab td:first-child { text-align:left; }
+.g-tab.forte td:first-child { font-family:'Bodoni Moda', serif; font-weight:700; color:var(--bx); font-variation-settings:'opsz' 14; }
+.g-tab tr.t td { font-weight:600; border-bottom:0; border-top:1px solid rgba(176,141,87,.7); }
+.guide .boutons.g-bouton { margin-top:20px; }
+.guide .g-source { margin:24px 32px 0; font-size:13.5px; line-height:1.45; color:var(--mute); }
+.g-etape { cursor:pointer; }
+.g-etape.passe .n { color:var(--mute); }
+.guide .note.toucher { margin-top:14px; font-size:14.5px; }
+.g-suivi .tetes, .g-suivi .rangee { display:grid; grid-template-columns:1fr 66px 66px 74px; align-items:center; }
+.g-suivi .tetes { font-size:11.5px; letter-spacing:.08em; color:var(--mute); padding-bottom:6px; text-align:center; }
+.g-suivi .rangee { border-bottom:1px solid var(--hair); }
+.g-suivi .rangee .n { font-size:17px; }
+.g-suivi .rangee.ici .n { color:var(--bx); font-weight:500; }
+.g-suivi button { height:41px; display:flex; align-items:center; justify-content:center; }
+.g-suivi .rond::after { content:none; }
+.g-envie { padding:15px 0 14px; border-bottom:1px solid var(--hair); }
+.g-envie .haut { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
+.g-envie .n { font-family:'Bodoni Moda', serif; font-style:italic; font-size:19px; font-variation-settings:'opsz' 24; }
+.g-envie .petit { margin-top:2px; }
+.guide .g-envie .boutons { margin-top:12px; justify-content:flex-start; }
+.guide .liste.g-suite { margin-top:36px; }
+.g-suite .op { border-top:1px solid var(--hair); }
