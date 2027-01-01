@@ -5,7 +5,7 @@
   const P = new URLSearchParams(location.search);
   const PHOTO = P.has('photo');
   const DEMO = P.has('demo') ? (P.get('demo') || 'maquettes') : null;
-  const VERSION = '1.15 du 01/01/2027';
+  const VERSION = '1.16 du 01/01/2027';
   const CLE_GUIDE = 'petite-fortune.guide'; // le guide ouvert sur ce téléphone { code, sceau, contenu } : jamais dans la sauvegarde
 
   const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -234,7 +234,6 @@
     return S.prelevements.filter(p => !payes.includes(p.id)).map(p => ({ p, date: datePrel(p, mo) })).sort(parDate);
   }
   const dueAuto = (p, mo) => { const dt = datePrel(p, mo); return dt <= auj() && dt >= p.depuis; };
-  const reservee = (p, mo) => { const dt = datePrel(p, mo); return mo === moisDe(auj()) && dt > auj() && dt >= p.depuis; };
   function marquer(pid, mo, oui) {
     const l = S.payes[mo] || (S.payes[mo] = []);
     if (oui) { if (!l.includes(pid)) l.push(pid); } else S.payes[mo] = l.filter(x => x !== pid);
@@ -242,10 +241,9 @@
   function payerCharge(id) {
     const p = S.prelevements.find(x => x.id === id), a = auj(), mo = moisDe(a);
     if (!p || (S.payes[mo] || []).includes(p.id)) return null;
-    const reserve = reservee(p, mo);
     const op = { id: nouvelId(), cree: Date.now(), type: 'depense', montant: p.montant, cat: p.cat, note: p.nom, date: a, prel: p.id, main: true };
     S.operations.push(op); marquer(p.id, mo, true); sauver();
-    return { p, op, reserve };
+    return { p, op };
   }
   function annulerCharge(op) {
     S.operations = S.operations.filter(x => x !== op);
@@ -256,8 +254,7 @@
   function messageCharge(r) {
     const b = bilan(moisDe(auj())), m = r.op.montant;
     let t = `${r.p.nom} : ${eur(m)} déduits`;
-    if (r.reserve && m === r.p.montant) t += ', déjà réservés dans ton reste.';
-    else if (moisDe(r.op.date) === moisDe(auj()) && b.revenus) t += b.libre >= 0 ? `. Il te reste ${eur(b.libre)}.` : `. Tu dépasses de ${eur(-b.libre)}.`;
+    if (moisDe(r.op.date) === moisDe(auj()) && b.revenus) t += b.libre >= 0 ? `. Il te reste ${eur(b.libre)}.` : `. Tu dépasses de ${eur(-b.libre)}.`;
     else t += '.';
     message(t, () => { annulerCharge(r.op); rendre(); if (FS && FS.genre === 'avenir') feuilleAVenir(); message("C'est annulé."); });
   }
@@ -274,23 +271,20 @@
     const totalVenir = venir.reduce((t, x) => t + x.p.montant, 0);
     const revenus = somme(S.operations.filter(o => o.type === 'revenu' && moisDe(o.date) === mo));
     const envies = somme(S.operations.filter(o => o.type === 'epargne' && moisDe(o.date) === mo));
-    const reste = budget - depense - totalVenir;
-    const libre = revenus - depense - totalVenir - envies;
-    const a = auj();
-    const jours = mo === moisDe(a) ? nbJours(mo) - Number(a.slice(8)) + 1 : 1;
-    const parJour = libre > 0 ? Math.floor(libre / jours / 100) * 100 : 0;
+    const reste = budget - depense;
+    const libre = revenus - depense - envies;
     const cats = S.categories.map(c => {
       const d = somme(dep.filter(o => o.cat === c.id));
       const v = venir.filter(x => x.p.cat === c.id).reduce((t, x) => t + x.p.montant, 0);
       const b = budgetDe(c, mo), perso = budgetPerso(c.id, mo) != null;
-      return { c, b, perso, depense: d, venir: v, reste: b - d - v, part: b ? (d + v) / b : (d + v > 0 ? 1 : 0) };
+      return { c, b, perso, depense: d, venir: v, reste: b - d, part: b ? d / b : (d > 0 ? 1 : 0) };
     });
     const g = {};
     const ajoute = (nom, k, d, v) => { nom = String(nom || '').trim() || 'Autres'; const c = simple(nom) || 'autres'; const x = g[c] || (g[c] = { nom, dep: 0, venir: 0 }); x.dep += d; x.venir += v; };
     dep.filter(o => !catDe(o.cat)).forEach(o => ajoute(o.note, 0, o.montant, 0));
     venir.filter(x => !catDe(x.p.cat)).forEach(x => ajoute(x.p.nom, 0, 0, x.p.montant));
     const libres = Object.values(g).sort((x, y) => (y.dep + y.venir) - (x.dep + x.venir));
-    return { budget, depense, totalVenir, venir, revenus, envies, reste, libre, jours, parJour, cats, libres };
+    return { budget, depense, totalVenir, venir, revenus, envies, reste, libre, cats, libres };
   }
   const pct = e => (e.cible > 0 ? Math.min(1, e.verse / e.cible) : 0);
   const pctTxt = p => Math.round(p * 100) + NBSP + '%';
@@ -343,18 +337,18 @@
 
   function pageAccueil() {
     const mo = moisDe(auj()), b = bilan(mo), sa = surAccueil(), ph = phraseDuJour();
+    const calcul = [`${eur(b.revenus)} reçus`, `− ${eur(b.depense)} dépensés`].concat(b.envies ? [`− ${eur(b.envies)} de côté`] : []).map(x => `<span class="bout">${esc(x)}</span>`).join(' ');
     let carte;
     if (!b.revenus) {
       carte = `<div class="carte"><div class="in"><div class="script">${esc(moisTitre(mo))}</div><div class="label">TES REVENUS DU MOIS</div>
         <div class="sous">Note-les pour savoir ce que tu peux dépenser.</div>
         <div class="boutons" style="margin-top:16px"><button class="btn plein" data-a="revenu">+ REVENU</button></div></div></div>`;
     } else if (b.libre >= 0) {
-      const sous = b.jours > 1 ? 'soit ' + eur(b.parJour) + ' par jour' : "c'est le dernier jour du mois";
-      carte = `<div class="carte" data-a="onglet" data-v="bilan"><div class="in"><div class="script">${esc(moisTitre(mo))}</div><div class="label">TU PEUX ENCORE DÉPENSER</div>
-        <div class="montant">${grand(b.libre)}</div><div class="sous">${sous}</div></div></div>`;
+      carte = `<div class="carte" data-a="onglet" data-v="bilan"><div class="in"><div class="script">${esc(moisTitre(mo))}</div><div class="label">IL TE RESTE EN CE MOMENT</div>
+        <div class="montant">${grand(b.libre)}</div><div class="sous">${calcul}</div></div></div>`;
     } else {
       carte = `<div class="carte" data-a="onglet" data-v="bilan"><div class="in"><div class="script">${esc(moisTitre(mo))}</div><div class="label gras">AU-DELÀ DE TES REVENUS DE</div>
-        <div class="montant rouge">${grand(-b.libre)}</div><div class="sous">pour ${eur(b.revenus)} de revenus ce mois-ci</div></div></div>`;
+        <div class="montant rouge">${grand(-b.libre)}</div><div class="sous">${calcul}</div></div></div>`;
     }
     const choisir = (S.envies.length + (S.objectif ? 1 : 0)) >= 2 ? '<button class="choisir" data-a="sur-accueil">CHOISIR</button>' : '';
     const envie = sa && sa.obj
@@ -391,7 +385,7 @@
   function pageBudget() {
     const mo = V.mois, b = bilan(mo), courant = mo === moisDe(auj());
     const ligneCat = (nom, budget, dep, venir, reste, partV, attrs, perso) => {
-      const d = dep + venir, sans = !budget && !perso, hors = !sans && reste < 0, al = !sans && !hors && partV >= 0.75;
+      const d = dep, sans = !budget && !perso, hors = !sans && reste < 0, al = !sans && !hors && partV >= 0.75;
       const droite = hors ? depasse(-reste) : sans ? `<span class="chiffre">${esc(eur(d))}</span>` : `<span class="chiffre${al ? ' alerte' : ''}">${esc(eur(reste))}</span>`;
       const sous = hors ? `${eur(d)} sur un budget de ${eur(budget)}` + (perso ? ' prévu pour ' + nomMois(mo) : '')
         : sans ? [dep ? (courant ? 'dépensés ce mois-ci' : 'dépensés ce mois-là') : '', venir ? eur(venir) + ' à venir' : ''].filter(Boolean).join(' · ')
@@ -402,7 +396,7 @@
         ${sous ? `<div class="bas-l petit">${esc(sous)}</div>` : ''}</div>`;
     };
     const lignes = b.cats.map(x => ligneCat(x.c.nom, x.b, x.depense, x.venir, x.reste, x.part, ` data-a="categorie" data-id="${x.c.id}"`, x.perso)).join('');
-    const autres = b.libres.map(x => ligneCat(x.nom, 0, x.dep, x.venir, -(x.dep + x.venir), 1, ` data-a="categorie-libre" data-v="${esc(x.nom)}"`)).join('');
+    const autres = b.libres.map(x => ligneCat(x.nom, 0, x.dep, x.venir, -x.dep, 1, ` data-a="categorie-libre" data-v="${esc(x.nom)}"`)).join('');
     const horsBudget = /class="ligne hors"/.test(lignes + autres);
     const surQuoi = b.revenus ? 'sur un budget de ' + eur(b.revenus) : (courant ? 'note tes revenus du mois' : 'aucun revenu noté ce mois-là');
     const audessus = b.revenus && b.depense > b.revenus;
@@ -1067,7 +1061,7 @@
       const sousB = e.budget === 'sans' ? 'rien de noté ce mois-là'
         : e.budget === 'ok' ? esc(`${eur(t.depenses)} dépensés sur ${eur(b)}`)
         : e.budget === 'cours' ? esc(`encore ${eur(bl.reste)} d'ici la fin du mois`)
-        : depasse(t.depenses + (courant ? bl.totalVenir : 0) - b);
+        : depasse(t.depenses - b);
       objs.push(ligneObjectif('Tenir mon budget', sousB, e.budget, ' data-a="onglet" data-v="budget"', courant && e.budget === 'non' ? 'DÉPASSÉ' : '', { brut: true, rouge: e.budget === 'non' }));
     }
     if (e.v) {
@@ -1290,7 +1284,7 @@
       return;
     }
     const champ = type === 'depense' ? { cat: FS.choix || null } : { source: FS.choix || 'autre' };
-    let lien = null, nv = null, reserve = false;
+    let lien = null, nv = null;
     if (type === 'depense' && !op && FS.charge) {
       const p = S.prelevements.find(x => x.id === FS.charge);
       if (p && !(S.payes[moisDe(date)] || []).includes(p.id)) lien = p;
@@ -1302,15 +1296,15 @@
     } else {
       nv = Object.assign({ id: nouvelId(), cree: Date.now(), type, montant: c, note, date }, champ);
       if (lien && (!note || simple(lien.nom).startsWith(simple(note)))) nv.note = lien.nom;
-      if (lien) { nv.prel = lien.id; nv.main = true; reserve = reservee(lien, moisDe(date)); marquer(lien.id, moisDe(date), true); }
+      if (lien) { nv.prel = lien.id; nv.main = true; marquer(lien.id, moisDe(date), true); }
       S.operations.push(nv);
     }
     sauver(); fermerFeuille(); rendre();
-    if (lien) { messageCharge({ p: lien, op: nv, reserve }); return; }
+    if (lien) { messageCharge({ p: lien, op: nv }); return; }
     const bm = bilan(moisDe(date)), ceMois = moisDe(date) === moisDe(auj());
     const x = (type === 'depense' && champ.cat) ? bm.cats.find(y => y.c.id === champ.cat) : null;
     if (x && (x.b || x.perso)) message(x.reste < 0 ? `${x.c.nom} : budget dépassé de ${eur(-x.reste)}.` : `Il te reste ${eur(x.reste)} pour ${x.c.nom}.`);
-    else if (ceMois && bm.revenus) message(bm.libre < 0 ? `Tu dépasses tes revenus de ${eur(-bm.libre)} ce mois-ci.` : `Il te reste ${eur(bm.libre)} à dépenser ce mois-ci.`);
+    else if (ceMois && bm.revenus) message(bm.libre < 0 ? `Tu dépasses tes revenus de ${eur(-bm.libre)} ce mois-ci.` : `Il te reste ${eur(bm.libre)} en ce moment.`);
     else message(ceMois ? 'Noté.' : `Noté en ${nomMois(date)}.`);
   }
   function supprimerOp() {
@@ -1697,7 +1691,7 @@
     FS = { genre: 'avenir' };
     ouvrirFeuille(`<div class="tete"><button class="retour" data-a="fermer" aria-label="Retour">‹</button><div class="script">À venir</div></div>
       <div class="carte"><div class="in"><div class="label">D'ICI LE ${esc((nbJours(mo) + ' ' + nomMois(mo)).toUpperCase())}</div><div class="montant">${grand(total)}</div>
-        <div class="sous">${total ? 'déjà réservés dans ton reste à dépenser' : "plus rien d'ici la fin du mois"}</div></div></div>
+        <div class="sous">${total ? "pas encore retirés de ce qu'il te reste" : "plus rien d'ici la fin du mois"}</div></div></div>
       <div class="liste avenir">
         ${blocs.map((b, i) => `<div class="entete${i ? ' deja' : ''}"><span>${esc(b[0])}</span><span>${esc(b[1])}</span></div>${b[2].join('')}`).join('')}
         ${S.prelevements.length ? '' : '<p class="vide">Loyer, téléphone, abonnements : note ce qui revient chaque mois.</p>'}
@@ -1824,7 +1818,7 @@
             <select data-mr="prels" data-i="${i}" data-c="cat">${options(p.cat)}</select>
             <button class="x" data-a="mr-prel-suppr" data-i="${i}" aria-label="Retirer">${CROIX_P}</button></div></div>`).join('');
       corps = `<div class="tete">${retour}<div class="script">Mes charges</div></div>
-        <p class="intro">Ce qui revient chaque mois : loyer, téléphone, abonnements. Je les réserve d'avance.</p>
+        <p class="intro">Ce qui revient chaque mois : loyer, téléphone, abonnements. Je les déduis le jour venu.</p>
         <div class="form">${lignes}</div>
         <div class="boutons ajout"><button class="btn" data-a="mr-prel-ajout">+ CHARGE</button></div>
         <p class="erreur" id="mr-erreur"></p>
